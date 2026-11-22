@@ -3,19 +3,16 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import String, UniqueConstraint, Uuid, select
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from db.base import DecimalAsString
 from db.mixins import TimestampAuditMixin
+from db.various_persistent import VariousPersistentBase
 from domain.ledger import AssetId, EventLocation, EventOrigin
 from domain.price_override import PriceOverride, PriceOverrideDraft, PriceOverrideId
 
 
-class PriceOverridesBase(DeclarativeBase):
-    pass
-
-
-class PriceOverrideOrm(TimestampAuditMixin, PriceOverridesBase):
+class PriceOverrideOrm(TimestampAuditMixin, VariousPersistentBase):
     __tablename__ = "price_overrides"
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)

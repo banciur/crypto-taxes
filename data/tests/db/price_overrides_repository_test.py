@@ -28,8 +28,8 @@ def _draft(
 
 
 @pytest.fixture()
-def repo(price_overrides_session: Session) -> PriceOverrideRepository:
-    return PriceOverrideRepository(price_overrides_session)
+def repo(various_persistent_session: Session) -> PriceOverrideRepository:
+    return PriceOverrideRepository(various_persistent_session)
 
 
 def test_create_round_trips_all_fields(repo: PriceOverrideRepository) -> None:
@@ -84,7 +84,7 @@ def test_rates_by_origin_groups_by_event_origin_then_asset(repo: PriceOverrideRe
 
 
 def test_delete_removes_override(
-    price_overrides_session: Session,
+    various_persistent_session: Session,
     repo: PriceOverrideRepository,
 ) -> None:
     override = repo.create(_draft(external_id="0xaaa"))
@@ -92,7 +92,7 @@ def test_delete_removes_override(
     repo.delete(override.id)
 
     assert repo.list() == []
-    assert price_overrides_session.get(PriceOverrideOrm, override.id) is None
+    assert various_persistent_session.get(PriceOverrideOrm, override.id) is None
 
 
 def test_delete_unknown_id_is_a_noop(repo: PriceOverrideRepository) -> None:

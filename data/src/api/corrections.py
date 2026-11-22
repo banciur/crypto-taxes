@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from api.dependencies import (
     get_correction_repository,
-    get_corrections_session,
     get_raw_events_repository,
+    get_various_persistent_session,
 )
 from api.params import AssetFilterQuery
 from corrections.validation import CorrectionValidationError, validate_ingestion_corrections
@@ -64,7 +64,7 @@ def create_correction(
     payload: LedgerCorrectionDraft,
     corrected_repo: Annotated[LedgerCorrectionRepository, Depends(get_correction_repository)],
     raw_repo: Annotated[LedgerEventRepository, Depends(get_raw_events_repository)],
-    corrections_session: Annotated[Session, Depends(get_corrections_session)],
+    various_persistent_session: Annotated[Session, Depends(get_various_persistent_session)],
 ) -> LedgerCorrection:
     try:
         validate_ingestion_corrections(
@@ -77,7 +77,7 @@ def create_correction(
     try:
         return corrected_repo.create(payload)
     except IntegrityError as error:
-        corrections_session.rollback()
+        various_persistent_session.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Correction source is already consumed by another active correction",

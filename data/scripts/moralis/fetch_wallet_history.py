@@ -17,10 +17,11 @@ if str(SRC_DIR) not in sys.path:
 from accounts import AccountRegistry
 from clients.moralis import MoralisClient
 from config import TRANSACTIONS_CACHE_DB_PATH, VARIOUS_PERSISTENT_DB_PATH, config
-from db.ledger_corrections import CorrectionsBase, LedgerCorrectionRepository
+from db.ledger_corrections import LedgerCorrectionRepository
 from db.session import init_db_session
 from db.tx_cache_common import init_transactions_cache_db
 from db.tx_cache_moralis import MoralisCacheRepository
+from db.various_persistent import VariousPersistentBase
 from importers.moralis.moralis_importer import MoralisImporter
 from services.moralis import MoralisService, SyncMode
 
@@ -54,9 +55,9 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     account_registry = AccountRegistry.from_path(args.accounts)
     cache_session = init_transactions_cache_db(db_path=TRANSACTIONS_CACHE_DB_PATH)
-    corrections_session = init_db_session(
+    various_persistent_session = init_db_session(
         db_path=VARIOUS_PERSISTENT_DB_PATH,
-        metadata=CorrectionsBase.metadata,
+        metadata=VariousPersistentBase.metadata,
         reset=False,
     )
     service = MoralisService(
@@ -66,7 +67,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     importer = MoralisImporter(
         service=service,
         account_registry=account_registry,
-        correction_repository=LedgerCorrectionRepository(corrections_session),
+        correction_repository=LedgerCorrectionRepository(various_persistent_session),
         sync_mode=args.sync_mode,
     )
     events = importer.load_events()

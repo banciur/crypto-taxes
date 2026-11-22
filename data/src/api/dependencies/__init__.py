@@ -17,13 +17,8 @@ def get_session(request: Request) -> Generator[Session]:
         yield session
 
 
-def get_corrections_session(request: Request) -> Generator[Session]:
-    with request.app.state.corrections_sessionmaker() as session:
-        yield session
-
-
-def get_price_overrides_session(request: Request) -> Generator[Session]:
-    with request.app.state.price_overrides_sessionmaker() as session:
+def get_various_persistent_session(request: Request) -> Generator[Session]:
+    with request.app.state.various_persistent_sessionmaker() as session:
         yield session
 
 
@@ -38,13 +33,13 @@ def get_raw_events_repository(session: Annotated[Session, Depends(get_session)])
 
 
 def get_correction_repository(
-    session: Annotated[Session, Depends(get_corrections_session)],
+    session: Annotated[Session, Depends(get_various_persistent_session)],
 ) -> LedgerCorrectionRepository:
     return LedgerCorrectionRepository(session)
 
 
 def get_price_override_repository(
-    session: Annotated[Session, Depends(get_price_overrides_session)],
+    session: Annotated[Session, Depends(get_various_persistent_session)],
 ) -> PriceOverrideRepository:
     return PriceOverrideRepository(session)
 

@@ -15,7 +15,6 @@ from config import (
     ARTIFACTS_DIR,
     DB_PATH,
     PRICE_CACHE_DB_PATH,
-    PRICE_OVERRIDES_DB_PATH,
     TRANSACTIONS_CACHE_DB_PATH,
     VARIOUS_PERSISTENT_DB_PATH,
     AppSettings,
@@ -24,15 +23,16 @@ from config import (
 from corrections.ingestion import apply_ingestion_corrections
 from db.acquisition_disposal import AcquisitionDisposalProjectionRepository
 from db.base import Base
-from db.ledger_corrections import CorrectionsBase, LedgerCorrectionRepository
+from db.ledger_corrections import LedgerCorrectionRepository
 from db.ledger_events import CorrectedLedgerEventRepository, LedgerEventRepository
 from db.price_cache import PriceCacheRepository, init_price_cache_db
-from db.price_overrides import PriceOverrideRepository, PriceOverridesBase
+from db.price_overrides import PriceOverrideRepository
 from db.session import init_db_session
 from db.system_state import SystemStateRepository
 from db.tx_cache_coinbase import CoinbaseCacheRepository
 from db.tx_cache_common import init_transactions_cache_db
 from db.tx_cache_moralis import MoralisCacheRepository
+from db.various_persistent import VariousPersistentBase
 from db.wallet_projection import WalletBalanceRepository
 from domain.acquisition_disposal.projector import AcquisitionDisposalProjection, AcquisitionDisposalProjector
 from domain.correction import LedgerCorrection
@@ -291,14 +291,9 @@ def run(
     logger.info("Initializing DB at %s", DB_PATH)
     settings = config()
     events_session = init_db_session(db_path=DB_PATH, metadata=Base.metadata, reset=True)
-    corrections_session = init_db_session(
+    various_persistent_session = init_db_session(
         db_path=VARIOUS_PERSISTENT_DB_PATH,
-        metadata=CorrectionsBase.metadata,
-        reset=False,
-    )
-    price_overrides_session = init_db_session(
-        db_path=PRICE_OVERRIDES_DB_PATH,
-        metadata=PriceOverridesBase.metadata,
+        metadata=VariousPersistentBase.metadata,
         reset=False,
     )
     event_repository = LedgerEventRepository(events_session)
@@ -306,8 +301,8 @@ def run(
     wallet_balance_repository = WalletBalanceRepository(events_session)
     acquisition_disposal_projection_repository = AcquisitionDisposalProjectionRepository(events_session)
     system_state_repository = SystemStateRepository(events_session)
-    correction_repository = LedgerCorrectionRepository(corrections_session)
-    price_override_repository = PriceOverrideRepository(price_overrides_session)
+    correction_repository = LedgerCorrectionRepository(various_persistent_session)
+    price_override_repository = PriceOverrideRepository(various_persistent_session)
 
     run_started_at = datetime.now(UTC)
     events = _run_system_state_stage(

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from api.dependencies import get_price_override_repository, get_price_overrides_session
+from api.dependencies import get_price_override_repository, get_various_persistent_session
 from db.price_overrides import PriceOverrideRepository
 from domain.price_override import PriceOverride, PriceOverrideDraft, PriceOverrideId
 
@@ -27,12 +27,12 @@ def get_price_overrides(
 def create_price_override(
     payload: PriceOverrideDraft,
     override_repo: Annotated[PriceOverrideRepository, Depends(get_price_override_repository)],
-    price_overrides_session: Annotated[Session, Depends(get_price_overrides_session)],
+    various_persistent_session: Annotated[Session, Depends(get_various_persistent_session)],
 ) -> PriceOverride:
     try:
         return override_repo.create(payload)
     except IntegrityError as error:
-        price_overrides_session.rollback()
+        various_persistent_session.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This asset already has a price override on this event",

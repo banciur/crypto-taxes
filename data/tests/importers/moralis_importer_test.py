@@ -9,11 +9,11 @@ from sqlalchemy.orm import sessionmaker
 
 from accounts import AccountRegistry, RealAccountConfig
 from db.ledger_corrections import (
-    CorrectionsBase,
     LedgerCorrectionAutoSuppressionOrm,
     LedgerCorrectionOrm,
     LedgerCorrectionRepository,
 )
+from db.various_persistent import VariousPersistentBase
 from domain.correction import LedgerCorrection
 from domain.ledger import AccountChainId, AssetId
 from importers.moralis.moralis_importer import (
@@ -137,7 +137,7 @@ class _ImporterTestContext(NamedTuple):
 
 @pytest.fixture()
 def test_ctx(db_engine: Engine) -> Generator[_ImporterTestContext]:
-    CorrectionsBase.metadata.create_all(db_engine)
+    VariousPersistentBase.metadata.create_all(db_engine)
     with sessionmaker(db_engine)() as session:
         repo = LedgerCorrectionRepository(session)
         service = _StubMoralisService()
@@ -156,7 +156,7 @@ def test_ctx(db_engine: Engine) -> Generator[_ImporterTestContext]:
             correction_repository=repo,
         )
         yield _ImporterTestContext(importer=importer, correction_repo=repo, service=service)
-    CorrectionsBase.metadata.drop_all(db_engine)
+    VariousPersistentBase.metadata.drop_all(db_engine)
 
 
 def test_native_transfer_builds_incoming_leg(test_ctx: _ImporterTestContext) -> None:

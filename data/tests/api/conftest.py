@@ -14,9 +14,9 @@ from sqlalchemy.pool import StaticPool
 from accounts import KRAKEN_ACCOUNT_ID
 from api import api
 from db.base import Base
-from db.ledger_corrections import CorrectionsBase, LedgerCorrectionRepository
+from db.ledger_corrections import LedgerCorrectionRepository
 from db.ledger_events import CorrectedLedgerEventRepository, LedgerEventRepository
-from db.price_overrides import PriceOverridesBase
+from db.various_persistent import VariousPersistentBase
 from domain.correction import LedgerCorrection, LedgerCorrectionDraft
 from domain.ledger import EventLocation, EventOrigin, LedgerEvent, LedgerEventId, LedgerLeg
 from tests.constants import BTC, EUR
@@ -44,15 +44,12 @@ def db_engine_factory() -> Generator[Callable[[], Engine]]:
 @pytest.fixture()
 def client(db_engine_factory: Callable[[], Engine]) -> Generator[TestClient]:
     main_engine = db_engine_factory()
-    corrections_engine = db_engine_factory()
-    price_overrides_engine = db_engine_factory()
+    various_persistent_engine = db_engine_factory()
     Base.metadata.create_all(main_engine)
-    CorrectionsBase.metadata.create_all(corrections_engine)
-    PriceOverridesBase.metadata.create_all(price_overrides_engine)
+    VariousPersistentBase.metadata.create_all(various_persistent_engine)
     app = api.create_app(
         sessionmaker_factory=sessionmaker(main_engine),
-        corrections_sessionmaker_factory=sessionmaker(corrections_engine),
-        price_overrides_sessionmaker_factory=sessionmaker(price_overrides_engine),
+        various_persistent_sessionmaker_factory=sessionmaker(various_persistent_engine),
     )
     with TestClient(app) as test_client:
         yield test_client
@@ -104,7 +101,7 @@ def persist_corrected_events(client: TestClient) -> Callable[[list[LedgerEvent]]
 def persist_correction(client: TestClient) -> Callable[[LedgerCorrectionDraft], LedgerCorrection]:
     def persist(correction: LedgerCorrectionDraft) -> LedgerCorrection:
         app = cast(FastAPI, client.app)
-        with app.state.corrections_sessionmaker() as session:
+        with app.state.various_persistent_sessionmaker() as session:
             return LedgerCorrectionRepository(session).create(correction)
 
     return persist

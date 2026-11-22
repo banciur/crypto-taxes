@@ -4,20 +4,17 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Uuid, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from db.base import DecimalAsString
 from db.mixins import TimestampAuditMixin
+from db.various_persistent import VariousPersistentBase
 from domain.correction import CorrectionId, LedgerCorrection, LedgerCorrectionDraft
 from domain.ledger import AccountChainId, AssetId, EventLocation, EventOrigin, LedgerLeg, LegId
 from utils.misc import ensure_utc_datetime
 
 
-class CorrectionsBase(DeclarativeBase):
-    pass
-
-
-class LedgerCorrectionOrm(TimestampAuditMixin, CorrectionsBase):
+class LedgerCorrectionOrm(TimestampAuditMixin, VariousPersistentBase):
     __tablename__ = "ledger_corrections"
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -36,7 +33,7 @@ class LedgerCorrectionOrm(TimestampAuditMixin, CorrectionsBase):
     )
 
 
-class LedgerCorrectionSourceOrm(CorrectionsBase):
+class LedgerCorrectionSourceOrm(VariousPersistentBase):
     __tablename__ = "ledger_correction_sources"
 
     correction_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("ledger_corrections.id"), primary_key=True)
@@ -57,14 +54,14 @@ class LedgerCorrectionSourceOrm(CorrectionsBase):
     correction: Mapped[LedgerCorrectionOrm] = relationship(back_populates="sources")
 
 
-class LedgerCorrectionAutoSuppressionOrm(CorrectionsBase):
+class LedgerCorrectionAutoSuppressionOrm(VariousPersistentBase):
     __tablename__ = "ledger_correction_auto_suppressions"
 
     origin_location: Mapped[str] = mapped_column(String, primary_key=True, nullable=False)
     origin_external_id: Mapped[str] = mapped_column(String, primary_key=True, nullable=False)
 
 
-class LedgerCorrectionLegOrm(CorrectionsBase):
+class LedgerCorrectionLegOrm(VariousPersistentBase):
     __tablename__ = "ledger_correction_legs"
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
