@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from accounts import KRAKEN_ACCOUNT_ID
 from domain.acquisition_disposal.models import AbstractAcquisitionDisposal, AcquisitionLot, DisposalLink
-from domain.ledger import EventLegRef, EventLocation, EventOrigin, LegKey, LotId
+from domain.ledger import EventLegRef, EventOrigin, LegKey, Location, LotId
 from tests.constants import BTC
 from tests.domain.acquisition_disposal.helpers import BASE_TIMESTAMP
 
@@ -13,7 +13,7 @@ class _TestAcquisitionDisposal(AbstractAcquisitionDisposal):
 
 
 def test_abstract_acquisition_disposal_derives_leg_identity() -> None:
-    event_origin = EventOrigin(location=EventLocation.KRAKEN, external_id="identity")
+    event_origin = EventOrigin(location=Location.KRAKEN, external_id="identity")
 
     projection = _TestAcquisitionDisposal(
         event_origin=event_origin,
@@ -29,7 +29,7 @@ def test_abstract_acquisition_disposal_derives_leg_identity() -> None:
 
 def test_acquisition_lot_accepts_negative_cost_basis() -> None:
     lot = AcquisitionLot(
-        event_origin=EventOrigin(location=EventLocation.KRAKEN, external_id="liability"),
+        event_origin=EventOrigin(location=Location.KRAKEN, external_id="liability"),
         account_chain_id=KRAKEN_ACCOUNT_ID,
         asset_id=BTC,
         is_fee=False,
@@ -43,7 +43,7 @@ def test_acquisition_lot_accepts_negative_cost_basis() -> None:
 
 def test_disposal_link_accepts_negative_proceeds() -> None:
     link = DisposalLink(
-        event_origin=EventOrigin(location=EventLocation.KRAKEN, external_id="liability"),
+        event_origin=EventOrigin(location=Location.KRAKEN, external_id="liability"),
         account_chain_id=KRAKEN_ACCOUNT_ID,
         asset_id=BTC,
         is_fee=False,

@@ -10,7 +10,7 @@ from db.tx_cache_moralis import (
     MoralisCacheRepository,
     TransactionRow,
 )
-from domain.ledger import EventLocation
+from domain.ledger import Location
 from type_defs import RawTxs
 from utils.misc import utc_now
 
@@ -33,7 +33,7 @@ class MoralisService:
         self.cache = cache_repo
         self._now = now_fn
 
-    def _persist(self, location: EventLocation, records: RawTxs) -> None:
+    def _persist(self, location: Location, records: RawTxs) -> None:
         rows: list[TransactionRow] = [
             {
                 "location": location.value,

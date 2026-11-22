@@ -6,7 +6,7 @@ import pytest
 from accounts import KRAKEN_ACCOUNT_ID
 from corrections.ingestion import ledger_event_from_correction
 from domain.correction import LedgerCorrection
-from domain.ledger import AssetId, EventLocation, EventOrigin, LedgerEvent
+from domain.ledger import AssetId, EventOrigin, LedgerEvent, Location
 from domain.price_override import (
     PriceOverride,
     PriceOverrideDraft,
@@ -44,9 +44,9 @@ def _override(*, event_origin: EventOrigin, asset_id: AssetId = ETH, rate_eur: s
 def test_price_override_accepts_internal_synthetic_origin() -> None:
     # A replacement's corrected event is identified by its synthetic (INTERNAL, correction.id)
     # origin, so pricing one is a legitimate target -- unlike correction sources, which are raw-only.
-    override = _override(event_origin=make_origin("some-correction-uuid", location=EventLocation.INTERNAL))
+    override = _override(event_origin=make_origin("some-correction-uuid", location=Location.INTERNAL))
 
-    assert override.event_origin.location == EventLocation.INTERNAL
+    assert override.event_origin.location == Location.INTERNAL
 
 
 def test_price_override_rejects_zero_rate() -> None:
@@ -79,7 +79,7 @@ def test_override_on_replacement_synthetic_origin_validates() -> None:
 
     validate_overrides([synthetic], [_override(event_origin=synthetic.event_origin)])
 
-    assert synthetic.event_origin.location == EventLocation.INTERNAL
+    assert synthetic.event_origin.location == Location.INTERNAL
 
 
 def test_override_is_orphaned_when_its_raw_event_is_folded_into_a_replacement() -> None:

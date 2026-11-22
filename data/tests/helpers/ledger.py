@@ -1,10 +1,10 @@
 from decimal import Decimal
 
-from domain.ledger import AccountChainId, AssetId, EventLocation, EventOrigin, LedgerLeg
+from domain.ledger import AccountChainId, AssetId, EventOrigin, LedgerLeg, Location
 from tests.constants import BASE_WALLET, ETH
 
 
-def make_origin(external_id: str, *, location: EventLocation = EventLocation.ETHEREUM) -> EventOrigin:
+def make_origin(external_id: str, *, location: Location = Location.ETHEREUM) -> EventOrigin:
     return EventOrigin(location=location, external_id=external_id)
 
 

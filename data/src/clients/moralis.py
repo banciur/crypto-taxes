@@ -8,20 +8,20 @@ from moralis import evm_api
 from moralis.evm_api.wallets.get_wallet_history import Params
 from openapi_evm_api.model.chain_list import ChainList
 
-from domain.ledger import EventLocation, WalletAddress
+from domain.ledger import Location, WalletAddress
 from type_defs import RawTxs
 
 logger = logging.getLogger(__name__)
 
-_MORALIS_CHAIN_VALUES: dict[EventLocation, str] = {
-    EventLocation.ETHEREUM: "eth",
-    EventLocation.ARBITRUM: "arbitrum",
-    EventLocation.BASE: "base",
-    EventLocation.OPTIMISM: "optimism",
+_MORALIS_CHAIN_VALUES: dict[Location, str] = {
+    Location.ETHEREUM: "eth",
+    Location.ARBITRUM: "arbitrum",
+    Location.BASE: "base",
+    Location.OPTIMISM: "optimism",
 }
 
 
-def _moralis_chain(location: EventLocation) -> ChainList:
+def _moralis_chain(location: Location) -> ChainList:
     return ChainList(_MORALIS_CHAIN_VALUES[location])
 
 
@@ -33,7 +33,7 @@ class MoralisClient:
 
     def fetch_transactions(
         self,
-        location: EventLocation,
+        location: Location,
         address: WalletAddress,
         from_date: date | None = None,
     ) -> RawTxs:

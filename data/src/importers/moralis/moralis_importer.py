@@ -12,10 +12,10 @@ from domain.correction import LedgerCorrectionDraft
 from domain.ledger import (
     AccountChainId,
     AssetId,
-    EventLocation,
     EventOrigin,
     LedgerEvent,
     LedgerLeg,
+    Location,
     WalletAddress,
 )
 from errors import CryptoTaxesError
@@ -219,7 +219,7 @@ class MoralisImporter:
         self,
         transfer: Mapping[str, Any],
         *,
-        location: EventLocation,
+        location: Location,
         asset_id_for_transfer: Callable[[Mapping[str, Any]], AssetId],
     ) -> Iterable[LedgerLeg]:
         quantity = _obtain_value(transfer)
@@ -255,7 +255,7 @@ class MoralisImporter:
     def _filter_fee_native_transfers(
         self,
         *,
-        location: EventLocation,
+        location: Location,
         tx: Mapping[str, Any],
         native_transfers: list[dict[str, Any]],
         fee: Decimal,

@@ -21,7 +21,7 @@ WalletAddress = NewType("WalletAddress", str)
 AccountChainId = NewType("AccountChainId", str)
 
 
-class EventLocation(StrEnum):
+class Location(StrEnum):
     ETHEREUM = "ETHEREUM"
     ARBITRUM = "ARBITRUM"
     BASE = "BASE"
@@ -33,7 +33,7 @@ class EventLocation(StrEnum):
 
 
 class EventOrigin(StrictBaseModel):
-    location: EventLocation
+    location: Location
     external_id: Annotated[str, StringConstraints(min_length=1, strip_whitespace=True)]
 
     def __str__(self) -> str:

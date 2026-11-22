@@ -13,7 +13,7 @@ from accounts import (
     RealAccountConfig,
 )
 from api import api
-from domain.ledger import EventLocation, WalletAddress
+from domain.ledger import Location, WalletAddress
 
 
 def test_get_accounts_returns_merged_wallet_and_system_accounts(
@@ -26,7 +26,7 @@ def test_get_accounts_returns_merged_wallet_and_system_accounts(
             RealAccountConfig(
                 name="Main Wallet",
                 address=address,
-                locations=frozenset({EventLocation.BASE, EventLocation.ETHEREUM}),
+                locations=frozenset({Location.BASE, Location.ETHEREUM}),
                 skip_sync=False,
             )
         ],
@@ -48,13 +48,13 @@ def test_get_accounts_returns_merged_wallet_and_system_accounts(
 
     assert response.status_code == 200
     assert {account["account_chain_id"]: account for account in response.json()} == {
-        f"{EventLocation.BASE}:{address}": {
-            "account_chain_id": f"{EventLocation.BASE}:{address}",
+        f"{Location.BASE}:{address}": {
+            "account_chain_id": f"{Location.BASE}:{address}",
             "display_name": "Main Wallet:bas",
             "skip_sync": False,
         },
-        f"{EventLocation.ETHEREUM}:{address}": {
-            "account_chain_id": f"{EventLocation.ETHEREUM}:{address}",
+        f"{Location.ETHEREUM}:{address}": {
+            "account_chain_id": f"{Location.ETHEREUM}:{address}",
             "display_name": "Main Wallet:eth",
             "skip_sync": False,
         },

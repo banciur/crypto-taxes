@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from accounts import KRAKEN_ACCOUNT_ID
 from corrections.validation import CorrectionValidationError
 from db.system_state import SystemStateRepository
-from domain.ledger import EventLocation, EventOrigin
+from domain.ledger import EventOrigin, Location
 from domain.system_state import (
     SystemStateStage,
     SystemStateStatus,
@@ -90,7 +90,7 @@ def test_unexpected_exception_maps_to_traceback_system_state_error() -> None:
 
 
 def test_wallet_projection_error_maps_to_system_state_error() -> None:
-    event = EventOrigin(location=EventLocation.BASE, external_id="evt-2")
+    event = EventOrigin(location=Location.BASE, external_id="evt-2")
     issue = WalletBalanceIssue(
         account_chain_id=KRAKEN_ACCOUNT_ID,
         asset_id=ETH,

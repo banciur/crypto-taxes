@@ -20,7 +20,7 @@ if str(SRC_DIR) not in sys.path:
 
 from clients.moralis import MoralisClient
 from config import config
-from domain.ledger import EventLocation, WalletAddress
+from domain.ledger import Location, WalletAddress
 
 
 def _parse_date(value: str) -> date:
@@ -60,7 +60,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parse_args(argv)
     client = MoralisClient(api_key=config().moralis_api_key, delay_seconds=args.delay_seconds)
     transactions = client.fetch_transactions(
-        location=EventLocation(args.location.strip().upper()),
+        location=Location(args.location.strip().upper()),
         address=WalletAddress(args.address.lower()),
         from_date=args.from_date,
     )

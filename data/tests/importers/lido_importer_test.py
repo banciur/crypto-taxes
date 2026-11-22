@@ -4,7 +4,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from accounts import account_chain_id_for
-from domain.ledger import EventLocation, WalletAddress
+from domain.ledger import Location, WalletAddress
 from importers.lido.lido_importer import LidoImporter
 
 FIELDNAMES = [
@@ -108,7 +108,7 @@ def test_importer_uses_change_wei_for_steth_quantity_and_sets_note(tmp_path: Pat
     reward_atomic = "680345284314096"
     reward_change = "999.999999999999999999"
     wallet_address = WalletAddress("0x6c1086c292a7e1fdf66c68776ea972038467a370")
-    account_chain_id = account_chain_id_for(location=EventLocation.ETHEREUM, address=wallet_address)
+    account_chain_id = account_chain_id_for(location=Location.ETHEREUM, address=wallet_address)
     file = tmp_path / "lido.csv"
     write_csv(
         file,
@@ -125,7 +125,7 @@ def test_importer_uses_change_wei_for_steth_quantity_and_sets_note(tmp_path: Pat
     event = LidoImporter(file, wallet_address=wallet_address).load_events()[0]
     expected_quantity = Decimal(reward_atomic) / (Decimal(10) ** 18)
 
-    assert event.event_origin.location == EventLocation.ETHEREUM
+    assert event.event_origin.location == Location.ETHEREUM
     assert event.event_origin.external_id == "reward:2024-12-29T12:27:35+00:00"
     assert event.ingestion == "lido_rewards_csv"
     assert event.note == "staking - Lido"

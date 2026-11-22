@@ -10,7 +10,7 @@ from accounts import RealAccountConfig
 from clients.moralis import MoralisClient
 from db.tx_cache_common import TransactionsCacheBase
 from db.tx_cache_moralis import MoralisCacheRepository
-from domain.ledger import EventLocation, WalletAddress
+from domain.ledger import Location, WalletAddress
 from services.moralis import MoralisService, SyncMode
 from tests.constants import ETH_ADDRESS, LOCATION
 
@@ -19,13 +19,13 @@ FIXED_NOW = datetime(2026, 3, 7, 12, tzinfo=UTC)
 
 class _StubMoralisClient:
     def __init__(self) -> None:
-        self.calls: list[tuple[EventLocation, WalletAddress, date | None]] = []
-        self.transactions_by_pair: dict[tuple[EventLocation, WalletAddress], list[dict[str, object]]] = {}
+        self.calls: list[tuple[Location, WalletAddress, date | None]] = []
+        self.transactions_by_pair: dict[tuple[Location, WalletAddress], list[dict[str, object]]] = {}
 
     def set_transactions(
         self,
         *,
-        location: EventLocation,
+        location: Location,
         address: WalletAddress,
         transactions: list[dict[str, object]],
     ) -> None:
@@ -33,7 +33,7 @@ class _StubMoralisClient:
 
     def fetch_transactions(
         self,
-        location: EventLocation,
+        location: Location,
         address: WalletAddress,
         from_date: date | None = None,
     ) -> list[dict[str, object]]:
@@ -57,7 +57,7 @@ class _ServiceTestContext(NamedTuple):
 
 
 def _calls_as_tuples(
-    calls: list[tuple[EventLocation, WalletAddress, date | None]],
+    calls: list[tuple[Location, WalletAddress, date | None]],
 ) -> list[tuple[str, str, date | None]]:
     return [(location.value, str(address), from_date) for location, address, from_date in calls]
 
@@ -66,7 +66,7 @@ def _account(
     *,
     name: str = "Wallet",
     address: WalletAddress = ETH_ADDRESS,
-    locations: frozenset[EventLocation] = frozenset([LOCATION]),
+    locations: frozenset[Location] = frozenset([LOCATION]),
     skip_sync: bool = False,
 ) -> RealAccountConfig:
     return RealAccountConfig(name=name, address=address, locations=locations, skip_sync=skip_sync)

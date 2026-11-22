@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from db.base import DecimalAsString
 from db.mixins import TimestampAuditMixin
 from db.various_persistent import VariousPersistentBase
-from domain.ledger import AssetId, EventLocation, EventOrigin
+from domain.ledger import AssetId, EventOrigin, Location
 from domain.price_override import PriceOverride, PriceOverrideDraft, PriceOverrideId
 
 
@@ -75,7 +75,7 @@ class PriceOverrideRepository:
         return PriceOverride(
             id=PriceOverrideId(row.id),
             event_origin=EventOrigin(
-                location=EventLocation(row.origin_location),
+                location=Location(row.origin_location),
                 external_id=row.origin_external_id,
             ),
             asset_id=AssetId(row.asset_id),

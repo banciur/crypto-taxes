@@ -5,7 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from accounts import account_chain_id_for
-from domain.ledger import AssetId, EventLocation, EventOrigin, LedgerEvent, LedgerLeg, WalletAddress
+from domain.ledger import AssetId, EventOrigin, LedgerEvent, LedgerLeg, Location, WalletAddress
 from utils.misc import decimal_from_atomic_value, ensure_utc_datetime
 
 LIDO_INGESTION_SOURCE = "lido_rewards_csv"
@@ -33,7 +33,7 @@ class LidoImporter:
     def __init__(self, source_path: str | Path, *, wallet_address: str | WalletAddress) -> None:
         self._source_path = Path(source_path)
         self._account_chain_id = account_chain_id_for(
-            location=EventLocation.ETHEREUM,
+            location=Location.ETHEREUM,
             address=WalletAddress(wallet_address),
         )
 
@@ -41,7 +41,7 @@ class LidoImporter:
         events = [
             LedgerEvent(
                 timestamp=row.timestamp,
-                event_origin=EventOrigin(location=EventLocation.ETHEREUM, external_id=row.external_id),
+                event_origin=EventOrigin(location=Location.ETHEREUM, external_id=row.external_id),
                 ingestion=LIDO_INGESTION_SOURCE,
                 note=LIDO_EVENT_NOTE,
                 legs=[

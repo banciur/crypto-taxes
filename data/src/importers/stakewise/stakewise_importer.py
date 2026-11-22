@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from accounts import account_chain_id_for
-from domain.ledger import AssetId, EventLocation, EventOrigin, LedgerEvent, LedgerLeg, WalletAddress
+from domain.ledger import AssetId, EventOrigin, LedgerEvent, LedgerLeg, Location, WalletAddress
 
 STAKEWISE_INGESTION_SOURCE = "stakewise_rewards_csv"
 STAKEWISE_EVENT_NOTE = "staking - StakeWise"
@@ -65,7 +65,7 @@ class StakewiseImporter:
     def __init__(self, source_paths: Iterable[str | Path], *, wallet_address: str | WalletAddress) -> None:
         self._source_paths = tuple(Path(path) for path in source_paths)
         self._account_chain_id = account_chain_id_for(
-            location=EventLocation.ETHEREUM,
+            location=Location.ETHEREUM,
             address=WalletAddress(wallet_address),
         )
 
@@ -78,7 +78,7 @@ class StakewiseImporter:
         events = [
             LedgerEvent(
                 timestamp=row.timestamp,
-                event_origin=EventOrigin(location=EventLocation.ETHEREUM, external_id=row.external_id),
+                event_origin=EventOrigin(location=Location.ETHEREUM, external_id=row.external_id),
                 ingestion=STAKEWISE_INGESTION_SOURCE,
                 note=STAKEWISE_EVENT_NOTE,
                 legs=[

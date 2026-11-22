@@ -3,7 +3,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from domain.ledger import EventLocation, EventOrigin
+from domain.ledger import EventOrigin, Location
 
 
 def reject_duplicate_items(value: Any, *, item_model: type[BaseModel], field_name: str) -> Any:
@@ -21,5 +21,5 @@ def reject_duplicate_items(value: Any, *, item_model: type[BaseModel], field_nam
 
 
 def reject_internal_origins(origins: Iterable[EventOrigin], *, field_name: str = "sources") -> None:
-    if any(origin.location == EventLocation.INTERNAL for origin in origins):
+    if any(origin.location == Location.INTERNAL for origin in origins):
         raise ValueError(f"{field_name} must not contain INTERNAL origins")

@@ -10,7 +10,7 @@ from db.base import DecimalAsString
 from db.mixins import TimestampAuditMixin
 from db.various_persistent import VariousPersistentBase
 from domain.correction import CorrectionId, LedgerCorrection, LedgerCorrectionDraft
-from domain.ledger import AccountChainId, AssetId, EventLocation, EventOrigin, LedgerLeg, LegId
+from domain.ledger import AccountChainId, AssetId, EventOrigin, LedgerLeg, LegId, Location
 from utils.misc import ensure_utc_datetime
 
 
@@ -158,7 +158,7 @@ class LedgerCorrectionRepository:
     def _to_domain(row: LedgerCorrectionOrm) -> LedgerCorrection:
         sources = [
             EventOrigin(
-                location=EventLocation(source.origin_location),
+                location=Location(source.origin_location),
                 external_id=source.origin_external_id,
             )
             for source in sorted(

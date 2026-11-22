@@ -4,7 +4,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from accounts import account_chain_id_for
-from domain.ledger import EventLocation, WalletAddress
+from domain.ledger import Location, WalletAddress
 from importers.stakewise.stakewise_importer import StakewiseImporter
 
 FIELDNAMES = [
@@ -23,7 +23,7 @@ def write_csv(path: Path, rows: list[dict[str, str]]) -> None:
 
 def test_importer_sets_stakewise_note_on_reward_events(tmp_path: Path) -> None:
     wallet_address = WalletAddress("0x6c1086c292a7e1fdf66c68776ea972038467a370")
-    account_chain_id = account_chain_id_for(location=EventLocation.ETHEREUM, address=wallet_address)
+    account_chain_id = account_chain_id_for(location=Location.ETHEREUM, address=wallet_address)
     reward = Decimal("0.123456789012345678")
     file = tmp_path / "Stakewise.csv"
     write_csv(

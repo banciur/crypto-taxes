@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from domain.ledger import EventLocation
+from domain.ledger import Location
 from importers.kraken.kraken_importer import KrakenImporter, KrakenLedgerEntry
 
 FIELDNAMES = [
@@ -116,7 +116,7 @@ def test_importer_sets_origin_and_ingestion(tmp_path: Path) -> None:
 
     event = KrakenImporter(str(file)).load_events()[0]
 
-    assert event.event_origin.location == EventLocation.KRAKEN
+    assert event.event_origin.location == Location.KRAKEN
     assert event.event_origin.external_id == refid
     assert event.ingestion == "kraken_ledger_csv"
 

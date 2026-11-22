@@ -17,16 +17,16 @@ from domain.acquisition_disposal.pipeline_types import (
     _ProjectedEvent,
     _ProjectedResidualLeg,
 )
-from domain.ledger import AssetId, EventLocation, EventOrigin
+from domain.ledger import AssetId, EventOrigin, Location
 from tests.constants import BASE_WALLET, BTC, EUR, USD
 from tests.domain.acquisition_disposal.helpers import BASE_TIMESTAMP, EXOTIC
 
-EVENT_ORIGIN = EventOrigin(location=EventLocation.INTERNAL, external_id=str(uuid4()))
+EVENT_ORIGIN = EventOrigin(location=Location.INTERNAL, external_id=str(uuid4()))
 
 
 def _open_lot(*, asset_id: AssetId, quantity: str, cost_per_unit: str) -> _LotBalance:
     lot = AcquisitionLot(
-        event_origin=EventOrigin(location=EventLocation.KRAKEN, external_id=str(uuid4())),
+        event_origin=EventOrigin(location=Location.KRAKEN, external_id=str(uuid4())),
         account_chain_id=KRAKEN_ACCOUNT_ID,
         asset_id=asset_id,
         is_fee=False,

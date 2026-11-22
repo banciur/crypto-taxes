@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Protocol
 
 from accounts import COINBASE_ACCOUNT_ID
-from domain.ledger import AccountChainId, AssetId, EventLocation, EventOrigin, LedgerEvent, LedgerLeg
+from domain.ledger import AccountChainId, AssetId, EventOrigin, LedgerEvent, LedgerLeg, Location
 from services.coinbase import CoinbaseAccountHistory, CoinbaseMoney, CoinbaseTransaction
 from services.moralis import SyncMode
 from utils.misc import ensure_utc_datetime
@@ -310,7 +310,7 @@ class CoinbaseImporter:
         timestamp = ensure_utc_datetime(min(transaction.created_at for transaction in transactions))
         return LedgerEvent(
             timestamp=timestamp,
-            event_origin=EventOrigin(location=EventLocation.COINBASE, external_id=external_id),
+            event_origin=EventOrigin(location=Location.COINBASE, external_id=external_id),
             ingestion=INGESTION,
             legs=collapsed_legs,
         )

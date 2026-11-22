@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from accounts import KRAKEN_ACCOUNT_ID
 from domain.correction import LedgerCorrection, LedgerCorrectionDraft
-from domain.ledger import EventLocation, EventOrigin, LedgerEvent, LedgerLeg
+from domain.ledger import EventOrigin, LedgerEvent, LedgerLeg, Location
 from tests.api.conftest import raw_event
 from tests.constants import BTC, ETH, LEDGER_WALLET
 
@@ -93,7 +93,7 @@ def test_post_creates_and_get_lists_discard(
     persist_raw_events(
         [
             raw_event(
-                location=EventLocation.ARBITRUM,
+                location=Location.ARBITRUM,
                 external_id=payload["sources"][0]["external_id"],
                 timestamp=datetime(2024, 2, 3, 10, 0, tzinfo=UTC),
             )
@@ -151,7 +151,7 @@ def test_post_creates_replacement(
     persist_raw_events(
         [
             raw_event(
-                location=EventLocation(source["location"]),
+                location=Location(source["location"]),
                 external_id=source["external_id"],
                 timestamp=datetime(2024, 2, 3, 10, 0, tzinfo=UTC),
             )
@@ -183,7 +183,7 @@ def test_post_returns_409_when_source_is_already_consumed_by_active_correction(
     persist_raw_events(
         [
             raw_event(
-                location=EventLocation.ARBITRUM,
+                location=Location.ARBITRUM,
                 external_id="0xdup",
                 timestamp=datetime(2024, 2, 3, 10, 0, tzinfo=UTC),
             )
@@ -208,7 +208,7 @@ def test_delete_is_by_id_and_allows_manual_recreate(
     persist_raw_events(
         [
             raw_event(
-                location=EventLocation.ARBITRUM,
+                location=Location.ARBITRUM,
                 external_id="0xrestore",
                 timestamp=datetime(2024, 2, 3, 10, 0, tzinfo=UTC),
             )
@@ -234,7 +234,7 @@ def test_get_lists_persisted_corrections_in_desc_order(
     )
     newer = LedgerCorrectionDraft(
         timestamp=datetime(2024, 2, 2, 12, 0, tzinfo=UTC),
-        sources=frozenset([EventOrigin(location=EventLocation.BASE, external_id="0xorphan")]),
+        sources=frozenset([EventOrigin(location=Location.BASE, external_id="0xorphan")]),
     )
     persisted_older = persist_correction(older)
     persisted_newer = persist_correction(newer)
@@ -279,7 +279,7 @@ def test_get_filtered_by_asset_matches_assets_of_claimed_raw_sources(
 
     def eth_source(external_id: str) -> LedgerEvent:
         return raw_event(
-            location=EventLocation.ARBITRUM,
+            location=Location.ARBITRUM,
             external_id=external_id,
             timestamp=timestamp,
             legs=[LedgerLeg(asset_id=ETH, quantity=Decimal(-1), account_chain_id=LEDGER_WALLET)],

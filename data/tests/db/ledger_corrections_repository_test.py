@@ -18,14 +18,14 @@ from db.ledger_corrections import (
     LedgerCorrectionSourceOrm,
 )
 from domain.correction import LedgerCorrectionDraft
-from domain.ledger import EventLocation, EventOrigin, LedgerLeg
+from domain.ledger import EventOrigin, LedgerLeg, Location
 from tests.constants import BTC, ETH, LEDGER_WALLET
 
 
 def _replacement(timestamp: datetime, external_id: str) -> LedgerCorrectionDraft:
     return LedgerCorrectionDraft(
         timestamp=timestamp,
-        sources=frozenset([EventOrigin(location=EventLocation.ETHEREUM, external_id=external_id)]),
+        sources=frozenset([EventOrigin(location=Location.ETHEREUM, external_id=external_id)]),
         legs=frozenset(
             [
                 LedgerLeg(asset_id=BTC, quantity=Decimal("-0.1"), account_chain_id=KRAKEN_ACCOUNT_ID),

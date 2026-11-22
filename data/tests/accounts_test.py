@@ -16,7 +16,7 @@ from accounts import (
     account_chain_id_for,
     location_address_from_account_chain_id,
 )
-from domain.ledger import EventLocation, WalletAddress
+from domain.ledger import Location, WalletAddress
 from tests.constants import ETH_ADDRESS, LOCATION
 
 
@@ -71,13 +71,13 @@ def test_registry_from_path_raises_for_duplicate_real_address(tmp_path: Path) ->
                 {
                     "name": "Primary",
                     "address": ETH_ADDRESS.upper(),
-                    "locations": [EventLocation.BASE.value.lower()],
+                    "locations": [Location.BASE.value.lower()],
                     "skip_sync": False,
                 },
                 {
                     "name": "Primary",
                     "address": ETH_ADDRESS.lower(),
-                    "locations": [EventLocation.ETHEREUM.value.lower()],
+                    "locations": [Location.ETHEREUM.value.lower()],
                     "skip_sync": False,
                 },
             ]
@@ -142,7 +142,7 @@ def test_registry_from_path_includes_artificial_accounts(tmp_path: Path) -> None
     name = "Polygon Artificial"
     account_id = "polygon-2021"
     account_chain_id = account_chain_id_for(
-        location=EventLocation.INTERNAL,
+        location=Location.INTERNAL,
         address=WalletAddress(account_id),
     )
     accounts_path = tmp_path / "accounts.json"
@@ -209,7 +209,7 @@ def test_registry_includes_default_system_accounts() -> None:
     wallet_account = RealAccountConfig(
         name="Primary",
         address=address,
-        locations=frozenset({EventLocation.BASE}),
+        locations=frozenset({Location.BASE}),
         skip_sync=False,
     )
 
@@ -219,13 +219,13 @@ def test_registry_includes_default_system_accounts() -> None:
     assert registry.display_name_for(KRAKEN_ACCOUNT_ID) == KRAKEN_ACCOUNT_NAME
     assert (
         registry.resolve_owned_id(
-            location=EventLocation.COINBASE,
+            location=Location.COINBASE,
             address=WalletAddress(COINBASE_ACCOUNT_NAME),
         )
         is None
     )
-    assert registry.resolve_owned_id(location=EventLocation.BASE, address=address) == account_chain_id_for(
-        location=EventLocation.BASE,
+    assert registry.resolve_owned_id(location=Location.BASE, address=address) == account_chain_id_for(
+        location=Location.BASE,
         address=address,
     )
 
@@ -234,12 +234,12 @@ def test_real_account_config_account_chain_id_for_raises_when_location_is_not_co
     account = RealAccountConfig(
         name="Primary",
         address=ETH_ADDRESS,
-        locations=frozenset({EventLocation.BASE}),
+        locations=frozenset({Location.BASE}),
         skip_sync=False,
     )
 
     with pytest.raises(ValueError, match="does not support location ETHEREUM"):
-        account.account_chain_id_for(EventLocation.ETHEREUM)
+        account.account_chain_id_for(Location.ETHEREUM)
 
 
 def test_registry_rejects_real_display_name_that_conflicts_with_system_account() -> None:
@@ -249,7 +249,7 @@ def test_registry_rejects_real_display_name_that_conflicts_with_system_account()
                 RealAccountConfig(
                     name=COINBASE_ACCOUNT_NAME,
                     address=ETH_ADDRESS,
-                    locations=frozenset({EventLocation.BASE}),
+                    locations=frozenset({Location.BASE}),
                     skip_sync=False,
                 )
             ]
@@ -278,7 +278,7 @@ def test_registry_rejects_duplicate_display_names_across_account_types() -> None
                 RealAccountConfig(
                     name=name,
                     address=ETH_ADDRESS,
-                    locations=frozenset({EventLocation.BASE}),
+                    locations=frozenset({Location.BASE}),
                     skip_sync=False,
                 )
             ],
@@ -296,11 +296,11 @@ def test_registry_rejects_duplicate_merged_account_chain_id() -> None:
     wallet_account = RealAccountConfig(
         name="Primary",
         address=address,
-        locations=frozenset({EventLocation.BASE}),
+        locations=frozenset({Location.BASE}),
         skip_sync=False,
     )
     duplicate_account_chain_id = account_chain_id_for(
-        location=EventLocation.BASE,
+        location=Location.BASE,
         address=address,
     )
 
@@ -323,10 +323,10 @@ def test_registry_uses_location_suffix_for_multi_location_display_names() -> Non
         address=address,
         locations=frozenset(
             {
-                EventLocation.ETHEREUM,
-                EventLocation.ARBITRUM,
-                EventLocation.OPTIMISM,
-                EventLocation.BASE,
+                Location.ETHEREUM,
+                Location.ARBITRUM,
+                Location.OPTIMISM,
+                Location.BASE,
             }
         ),
         skip_sync=False,

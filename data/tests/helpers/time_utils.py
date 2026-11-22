@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from itertools import count
 from random import Random
 
-from domain.ledger import EventLocation, EventOrigin, LedgerEvent, LedgerLeg
+from domain.ledger import EventOrigin, LedgerEvent, LedgerLeg, Location
 
 
 @dataclass
@@ -49,7 +49,7 @@ def make_event(
 
     if event_origin is None:
         event_origin = EventOrigin(
-            location=EventLocation.INTERNAL,
+            location=Location.INTERNAL,
             external_id=f"test-event-{next(_EVENT_COUNTER)}",
         )
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from pydantic import field_validator
 
 from accounts import KRAKEN_ACCOUNT_ID
-from domain.ledger import AccountChainId, AssetId, EventLocation, EventOrigin, LedgerEvent, LedgerLeg
+from domain.ledger import AccountChainId, AssetId, EventOrigin, LedgerEvent, LedgerLeg, Location
 from pydantic_base import StrictBaseModel
 from utils.misc import ensure_utc_datetime
 
@@ -107,7 +107,7 @@ class KrakenImporter:
         self._source_path = Path(source_path)
 
     def _build_origin(self, refid: str) -> EventOrigin:
-        return EventOrigin(location=EventLocation.KRAKEN, external_id=refid)
+        return EventOrigin(location=Location.KRAKEN, external_id=refid)
 
     def load_events(self) -> list[LedgerEvent]:
         entries = self._read_entries()

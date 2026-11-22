@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 from db.base import Base, DecimalAsString
 from domain.acquisition_disposal.models import AcquisitionLot, DisposalLink
 from domain.acquisition_disposal.projector import AcquisitionDisposalProjection
-from domain.ledger import AccountChainId, AssetId, DisposalId, EventLocation, EventOrigin, LotId
+from domain.ledger import AccountChainId, AssetId, DisposalId, EventOrigin, Location, LotId
 from utils.misc import ensure_utc_datetime
 
 
@@ -121,7 +121,7 @@ class AcquisitionDisposalProjectionRepository:
         return AcquisitionLot(
             id=LotId(lot.id),
             event_origin=EventOrigin(
-                location=EventLocation(lot.origin_location),
+                location=Location(lot.origin_location),
                 external_id=lot.origin_external_id,
             ),
             account_chain_id=AccountChainId(lot.account_chain_id),
@@ -138,7 +138,7 @@ class AcquisitionDisposalProjectionRepository:
             id=DisposalId(link.id),
             lot_id=LotId(link.lot_id),
             event_origin=EventOrigin(
-                location=EventLocation(link.origin_location),
+                location=Location(link.origin_location),
                 external_id=link.origin_external_id,
             ),
             account_chain_id=AccountChainId(link.account_chain_id),

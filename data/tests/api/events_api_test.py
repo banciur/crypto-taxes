@@ -5,7 +5,7 @@ from decimal import Decimal
 from fastapi.testclient import TestClient
 
 from accounts import KRAKEN_ACCOUNT_ID
-from domain.ledger import EventLocation, LedgerEvent, LedgerLeg
+from domain.ledger import LedgerEvent, LedgerLeg, Location
 from tests.api.conftest import raw_event
 from tests.constants import ETH, EUR, USDC
 
@@ -14,7 +14,7 @@ TIMESTAMP = datetime(2024, 2, 3, 10, 0, tzinfo=UTC)
 
 def _eth_event(external_id: str) -> LedgerEvent:
     return raw_event(
-        location=EventLocation.BASE,
+        location=Location.BASE,
         external_id=external_id,
         timestamp=TIMESTAMP,
         legs=[
@@ -26,7 +26,7 @@ def _eth_event(external_id: str) -> LedgerEvent:
 
 def _usdc_event(external_id: str) -> LedgerEvent:
     return raw_event(
-        location=EventLocation.BASE,
+        location=Location.BASE,
         external_id=external_id,
         timestamp=TIMESTAMP,
         legs=[
@@ -44,7 +44,7 @@ def test_get_raw_events_includes_note(
     persist_raw_events(
         [
             raw_event(
-                location=EventLocation.BASE,
+                location=Location.BASE,
                 external_id="0xraw-note",
                 timestamp=TIMESTAMP,
                 note=note,
@@ -66,7 +66,7 @@ def test_get_corrected_events_includes_note(
     persist_corrected_events(
         [
             raw_event(
-                location=EventLocation.OPTIMISM,
+                location=Location.OPTIMISM,
                 external_id="0xcorrected-note",
                 timestamp=TIMESTAMP,
                 note=note,

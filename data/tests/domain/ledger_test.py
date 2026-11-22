@@ -6,10 +6,10 @@ from pydantic import ValidationError
 
 from domain.ledger import (
     DuplicateLegIdentityError,
-    EventLocation,
     EventOrigin,
     LedgerEvent,
     LegKey,
+    Location,
 )
 from tests.constants import ETH, LEDGER_WALLET
 from tests.helpers.ledger import make_leg
@@ -21,7 +21,7 @@ def test_ledger_event_rejects_duplicate_leg_identity() -> None:
     with pytest.raises(ValidationError, match="duplicate leg identities") as exc_info:
         LedgerEvent(
             timestamp=TIMESTAMP,
-            event_origin=EventOrigin(location=EventLocation.INTERNAL, external_id="duplicate-legs"),
+            event_origin=EventOrigin(location=Location.INTERNAL, external_id="duplicate-legs"),
             ingestion="test",
             legs=[
                 make_leg(quantity=Decimal(1), account_chain_id=LEDGER_WALLET),
@@ -37,7 +37,7 @@ def test_ledger_event_rejects_duplicate_leg_identity() -> None:
 def test_ledger_event_allows_same_account_and_asset_when_fee_flag_differs() -> None:
     event = LedgerEvent(
         timestamp=TIMESTAMP,
-        event_origin=EventOrigin(location=EventLocation.INTERNAL, external_id="fee-distinguishes-leg"),
+        event_origin=EventOrigin(location=Location.INTERNAL, external_id="fee-distinguishes-leg"),
         ingestion="test",
         legs=[
             make_leg(quantity=Decimal(1)),

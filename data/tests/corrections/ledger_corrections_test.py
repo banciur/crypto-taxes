@@ -16,18 +16,18 @@ from domain.correction import LedgerCorrection
 from domain.ledger import (
     AccountChainId,
     DuplicateLegIdentityError,
-    EventLocation,
     EventOrigin,
     LedgerEvent,
     LedgerEventId,
     LedgerLeg,
+    Location,
 )
 from tests.constants import BTC, ETH, LEDGER_WALLET
 
 
 def _raw_event(
     *,
-    location: EventLocation,
+    location: Location,
     external_id: str,
     hour: int,
     quantity: Decimal,
@@ -44,28 +44,28 @@ def _raw_event(
 
 def test_apply_ingestion_corrections_handles_discard_replacement_and_opening_balance() -> None:
     discarded = _raw_event(
-        location=EventLocation.ARBITRUM,
+        location=Location.ARBITRUM,
         external_id="0xdiscard",
         hour=2,
         quantity=Decimal(1),
         account_chain_id=KRAKEN_ACCOUNT_ID,
     )
     replaced_sent = _raw_event(
-        location=EventLocation.ETHEREUM,
+        location=Location.ETHEREUM,
         external_id="0xsend",
         hour=3,
         quantity=Decimal("-0.1"),
         account_chain_id=KRAKEN_ACCOUNT_ID,
     )
     replaced_received = _raw_event(
-        location=EventLocation.COINBASE,
+        location=Location.COINBASE,
         external_id="cb-receive",
         hour=4,
         quantity=Decimal("0.09995"),
         account_chain_id=LEDGER_WALLET,
     )
     kept = _raw_event(
-        location=EventLocation.KRAKEN,
+        location=Location.KRAKEN,
         external_id="kraken-keep",
         hour=5,
         quantity=Decimal("0.25"),
@@ -111,8 +111,8 @@ def test_apply_ingestion_corrections_handles_discard_replacement_and_opening_bal
     ]
     assert corrected[0].ingestion == LEDGER_CORRECTION_INGESTION
     assert corrected[1].ingestion == LEDGER_CORRECTION_INGESTION
-    assert corrected[0].event_origin.location == EventLocation.INTERNAL
-    assert corrected[1].event_origin.location == EventLocation.INTERNAL
+    assert corrected[0].event_origin.location == Location.INTERNAL
+    assert corrected[1].event_origin.location == Location.INTERNAL
     assert corrected[0].note == opening_balance.note
     assert corrected[1].note == replacement.note
 
@@ -127,7 +127,7 @@ def test_ledger_event_from_correction_uses_unified_provenance() -> None:
     event = ledger_event_from_correction(correction)
 
     assert event.timestamp == correction.timestamp
-    assert event.event_origin.location == EventLocation.INTERNAL
+    assert event.event_origin.location == Location.INTERNAL
     assert event.event_origin.external_id == str(correction.id)
     assert event.ingestion == LEDGER_CORRECTION_INGESTION
     assert event.note == correction.note
@@ -137,7 +137,7 @@ def test_ledger_event_from_correction_uses_unified_provenance() -> None:
 def test_validate_ingestion_corrections_rejects_missing_source() -> None:
     raw_events = [
         _raw_event(
-            location=EventLocation.ETHEREUM,
+            location=Location.ETHEREUM,
             external_id="0xpresent",
             hour=10,
             quantity=Decimal(1),
@@ -146,7 +146,7 @@ def test_validate_ingestion_corrections_rejects_missing_source() -> None:
     ]
     correction = LedgerCorrection(
         timestamp=datetime(2024, 1, 1, 10, 30, tzinfo=UTC),
-        sources=frozenset([EventOrigin(location=EventLocation.COINBASE, external_id="cb-missing")]),
+        sources=frozenset([EventOrigin(location=Location.COINBASE, external_id="cb-missing")]),
     )
 
     with pytest.raises(
@@ -158,7 +158,7 @@ def test_validate_ingestion_corrections_rejects_missing_source() -> None:
 
 def test_validate_ingestion_corrections_rejects_duplicate_consumption() -> None:
     raw_event = _raw_event(
-        location=EventLocation.ETHEREUM,
+        location=Location.ETHEREUM,
         external_id="0xshared",
         hour=10,
         quantity=Decimal(1),

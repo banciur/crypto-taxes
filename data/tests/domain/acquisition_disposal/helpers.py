@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from domain.ledger import AssetId, EventLocation, EventOrigin, LedgerEvent, LedgerLeg
+from domain.ledger import AssetId, EventOrigin, LedgerEvent, LedgerLeg, Location
 
 BASE_TIMESTAMP = datetime(2024, 1, 1, 12, tzinfo=UTC)
 EXOTIC = AssetId("EXOTIC")
@@ -17,7 +17,7 @@ def make_event(
     event_timestamp = timestamp or (BASE_TIMESTAMP + timedelta(days=offset_days))
     return LedgerEvent(
         timestamp=event_timestamp,
-        event_origin=EventOrigin(location=EventLocation.INTERNAL, external_id=external_id or str(uuid4())),
+        event_origin=EventOrigin(location=Location.INTERNAL, external_id=external_id or str(uuid4())),
         ingestion="test",
         legs=legs,
     )

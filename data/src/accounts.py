@@ -6,7 +6,7 @@ from typing import Annotated, Self
 from pydantic import StringConstraints
 
 from config import ACCOUNTS_PATH
-from domain.ledger import AccountChainId, EventLocation, WalletAddress
+from domain.ledger import AccountChainId, Location, WalletAddress
 from pydantic_base import StrictBaseModel
 
 
@@ -14,9 +14,9 @@ class RealAccountConfig(StrictBaseModel):
     name: str
     address: Annotated[WalletAddress, StringConstraints(strip_whitespace=True, to_lower=True)]
     skip_sync: bool = False
-    locations: frozenset[EventLocation]
+    locations: frozenset[Location]
 
-    def account_chain_id_for(self, location: EventLocation) -> AccountChainId:
+    def account_chain_id_for(self, location: Location) -> AccountChainId:
         if location not in self.locations:
             raise ValueError(f"Account '{self.name}' does not support location {location}.")
         return account_chain_id_for(location=location, address=self.address)
@@ -28,7 +28,7 @@ class ArtificialAccountConfig(StrictBaseModel):
 
     @property
     def account_chain_id(self) -> AccountChainId:
-        return account_chain_id_for(location=EventLocation.INTERNAL, address=WalletAddress(self.account_id))
+        return account_chain_id_for(location=Location.INTERNAL, address=WalletAddress(self.account_id))
 
 
 class AccountRecord(StrictBaseModel):
@@ -37,24 +37,24 @@ class AccountRecord(StrictBaseModel):
     skip_sync: bool = False
 
 
-def account_chain_id_for(*, location: EventLocation, address: WalletAddress) -> AccountChainId:
+def account_chain_id_for(*, location: Location, address: WalletAddress) -> AccountChainId:
     return AccountChainId(f"{location}:{address}")
 
 
-def location_address_from_account_chain_id(account_chain_id: AccountChainId) -> tuple[EventLocation, WalletAddress]:
+def location_address_from_account_chain_id(account_chain_id: AccountChainId) -> tuple[Location, WalletAddress]:
     location, address = account_chain_id.split(":", maxsplit=1)
-    return EventLocation(location), WalletAddress(address)
+    return Location(location), WalletAddress(address)
 
 
 COINBASE_ACCOUNT_NAME = "coinbase"
 KRAKEN_ACCOUNT_NAME = "kraken"
 
 COINBASE_ACCOUNT_ID = account_chain_id_for(
-    location=EventLocation.COINBASE,
+    location=Location.COINBASE,
     address=WalletAddress(COINBASE_ACCOUNT_NAME),
 )
 KRAKEN_ACCOUNT_ID = account_chain_id_for(
-    location=EventLocation.KRAKEN,
+    location=Location.KRAKEN,
     address=WalletAddress(KRAKEN_ACCOUNT_NAME),
 )
 
@@ -148,7 +148,7 @@ class AccountRegistry:
             system_accounts=system_accounts,
         )
 
-    def resolve_owned_id(self, *, location: EventLocation, address: WalletAddress) -> AccountChainId | None:
+    def resolve_owned_id(self, *, location: Location, address: WalletAddress) -> AccountChainId | None:
         account_chain_id = account_chain_id_for(location=location, address=address)
         record = self._by_account_chain_id.get(account_chain_id)
         if record is None or account_chain_id in self._system_account_ids:
@@ -203,9 +203,7 @@ def _parse_real_accounts(payload: dict[str, object]) -> list[RealAccountConfig]:
         if not isinstance(raw_locations, list | set | frozenset | tuple):
             raise TypeError("locations must be a list, tuple, or set of locations")
         normalized_entry = dict(entry)
-        normalized_entry["locations"] = frozenset(
-            EventLocation(str(location).strip().upper()) for location in raw_locations
-        )
+        normalized_entry["locations"] = frozenset(Location(str(location).strip().upper()) for location in raw_locations)
 
         real_account = RealAccountConfig.model_validate(normalized_entry)
         if real_account.address in addresses_seen:

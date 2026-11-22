@@ -8,7 +8,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from db.tx_cache_common import TransactionsCacheBase
-from domain.ledger import EventLocation, WalletAddress
+from domain.ledger import Location, WalletAddress
 from type_defs import RawTxs
 from utils.misc import ensure_utc_datetime
 
@@ -68,9 +68,9 @@ class MoralisCacheRepository:
             MoralisTransactionOrm.transaction_index,
         )
         rows = self.session.execute(stmt).scalars().all()
-        return [{**json.loads(row.payload), "location": EventLocation(row.location)} for row in rows]
+        return [{**json.loads(row.payload), "location": Location(row.location)} for row in rows]
 
-    def last_synced_at(self, location: EventLocation, address: WalletAddress) -> datetime | None:
+    def last_synced_at(self, location: Location, address: WalletAddress) -> datetime | None:
         stmt = (
             select(MoralisSyncStateOrm.last_synced_at)
             .where(MoralisSyncStateOrm.location == location.value, MoralisSyncStateOrm.address == str(address))
@@ -78,7 +78,7 @@ class MoralisCacheRepository:
         )
         return ensure_utc_datetime(self.session.scalar(stmt))
 
-    def mark_synced(self, location: EventLocation, address: WalletAddress, when: datetime) -> None:
+    def mark_synced(self, location: Location, address: WalletAddress, when: datetime) -> None:
         stmt = insert(MoralisSyncStateOrm).values(
             {"location": location.value, "address": str(address), "last_synced_at": when}
         )

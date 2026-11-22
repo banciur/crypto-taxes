@@ -14,11 +14,11 @@ from domain.acquisition_disposal.models import AcquisitionLot, DisposalLink
 from domain.acquisition_disposal.projector import AcquisitionDisposalProjection
 from domain.ledger import (
     DisposalId,
-    EventLocation,
     EventOrigin,
     LedgerEvent,
     LedgerEventId,
     LedgerLeg,
+    Location,
     LotId,
 )
 from domain.tax_event import TaxEvent, TaxEventKind
@@ -29,7 +29,7 @@ def _sample_event(external_id: str, timestamp: datetime, *, note: str | None = N
     return LedgerEvent(
         id=LedgerEventId(uuid4()),
         timestamp=timestamp,
-        event_origin=EventOrigin(location=EventLocation.KRAKEN, external_id=external_id),
+        event_origin=EventOrigin(location=Location.KRAKEN, external_id=external_id),
         ingestion="test_ingestion",
         note=note,
         legs=[
@@ -250,7 +250,7 @@ def test_list_corrected_ledger_events_uses_canonical_order(corrected_repo: Corre
     base_event = LedgerEvent(
         id=LedgerEventId(uuid4()),
         timestamp=timestamp,
-        event_origin=EventOrigin(location=EventLocation.BASE, external_id="b-ext"),
+        event_origin=EventOrigin(location=Location.BASE, external_id="b-ext"),
         ingestion="z-ingestion",
         note=None,
         legs=[
@@ -265,7 +265,7 @@ def test_list_corrected_ledger_events_uses_canonical_order(corrected_repo: Corre
     ethereum_event = LedgerEvent(
         id=LedgerEventId(uuid4()),
         timestamp=timestamp,
-        event_origin=EventOrigin(location=EventLocation.ETHEREUM, external_id="a-ext"),
+        event_origin=EventOrigin(location=Location.ETHEREUM, external_id="a-ext"),
         ingestion="a-ingestion",
         note=None,
         legs=[
@@ -280,7 +280,7 @@ def test_list_corrected_ledger_events_uses_canonical_order(corrected_repo: Corre
     kraken_event = LedgerEvent(
         id=LedgerEventId(uuid4()),
         timestamp=timestamp,
-        event_origin=EventOrigin(location=EventLocation.KRAKEN, external_id="a-ext"),
+        event_origin=EventOrigin(location=Location.KRAKEN, external_id="a-ext"),
         ingestion="m-ingestion",
         note=None,
         legs=[
@@ -298,7 +298,7 @@ def test_list_corrected_ledger_events_uses_canonical_order(corrected_repo: Corre
     stored = corrected_repo.list()
 
     assert [(event.event_origin.location, event.event_origin.external_id) for event in stored] == [
-        (EventLocation.BASE, "b-ext"),
-        (EventLocation.ETHEREUM, "a-ext"),
-        (EventLocation.KRAKEN, "a-ext"),
+        (Location.BASE, "b-ext"),
+        (Location.ETHEREUM, "a-ext"),
+        (Location.KRAKEN, "a-ext"),
     ]

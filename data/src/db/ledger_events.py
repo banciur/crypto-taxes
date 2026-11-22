@@ -10,12 +10,12 @@ from db.base import Base, DecimalAsString
 from domain.ledger import (
     AccountChainId,
     AssetId,
-    EventLocation,
     EventOrigin,
     LedgerEvent,
     LedgerEventId,
     LedgerLeg,
     LegId,
+    Location,
 )
 from utils.misc import ensure_utc_datetime
 
@@ -150,7 +150,7 @@ class LedgerEventRepository:
         rows = self._session.execute(stmt).all()
         return [
             (
-                EventOrigin(location=EventLocation(origin_location), external_id=origin_external_id),
+                EventOrigin(location=Location(origin_location), external_id=origin_external_id),
                 ensure_utc_datetime(timestamp),
             )
             for origin_location, origin_external_id, timestamp in rows
@@ -159,7 +159,7 @@ class LedgerEventRepository:
     @staticmethod
     def _to_domain(orm_event: LedgerEventOrm) -> LedgerEvent:
         event_origin = EventOrigin(
-            location=EventLocation(orm_event.origin_location), external_id=orm_event.origin_external_id
+            location=Location(orm_event.origin_location), external_id=orm_event.origin_external_id
         )
         legs = [
             LedgerLeg(
@@ -227,7 +227,7 @@ class CorrectedLedgerEventRepository:
     @staticmethod
     def _to_domain(orm_event: CorrectedLedgerEventOrm) -> LedgerEvent:
         event_origin = EventOrigin(
-            location=EventLocation(orm_event.origin_location), external_id=orm_event.origin_external_id
+            location=Location(orm_event.origin_location), external_id=orm_event.origin_external_id
         )
         legs = [
             LedgerLeg(

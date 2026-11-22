@@ -18,7 +18,7 @@ from db.ledger_corrections import LedgerCorrectionRepository
 from db.ledger_events import CorrectedLedgerEventRepository, LedgerEventRepository
 from db.various_persistent import VariousPersistentBase
 from domain.correction import LedgerCorrection, LedgerCorrectionDraft
-from domain.ledger import EventLocation, EventOrigin, LedgerEvent, LedgerEventId, LedgerLeg
+from domain.ledger import EventOrigin, LedgerEvent, LedgerEventId, LedgerLeg, Location
 from tests.constants import BTC, EUR
 
 
@@ -57,7 +57,7 @@ def client(db_engine_factory: Callable[[], Engine]) -> Generator[TestClient]:
 
 def raw_event(
     *,
-    location: EventLocation,
+    location: Location,
     external_id: str,
     timestamp: datetime,
     note: str | None = None,

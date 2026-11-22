@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from db.price_overrides import PriceOverrideOrm, PriceOverrideRepository
-from domain.ledger import AssetId, EventLocation
+from domain.ledger import AssetId, Location
 from domain.price_override import PriceOverrideDraft
 from tests.constants import ETH, USDC
 from tests.helpers.ledger import make_origin
@@ -14,7 +14,7 @@ from tests.helpers.ledger import make_origin
 def _draft(
     *,
     external_id: str = "0xaaa",
-    location: EventLocation = EventLocation.ETHEREUM,
+    location: Location = Location.ETHEREUM,
     asset_id: str = ETH,
     rate_eur: str = "1500",
     note: str | None = None,
@@ -50,10 +50,10 @@ def test_create_round_trips_all_fields(repo: PriceOverrideRepository) -> None:
 
 
 def test_persists_internal_synthetic_origin(repo: PriceOverrideRepository) -> None:
-    created = repo.create(_draft(external_id="correction-uuid", location=EventLocation.INTERNAL))
+    created = repo.create(_draft(external_id="correction-uuid", location=Location.INTERNAL))
 
     assert repo.list()[0].event_origin == created.event_origin
-    assert created.event_origin.location == EventLocation.INTERNAL
+    assert created.event_origin.location == Location.INTERNAL
 
 
 def test_multiple_overrides_may_share_an_event_origin(repo: PriceOverrideRepository) -> None:

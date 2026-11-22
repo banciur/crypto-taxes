@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
-from domain.ledger import DuplicateLegIdentityError, EventLocation, EventOrigin, LedgerLeg, duplicate_leg_keys
+from domain.ledger import DuplicateLegIdentityError, EventOrigin, LedgerLeg, Location, duplicate_leg_keys
 from domain.validation import reject_duplicate_items, reject_internal_origins
 from pydantic_base import StrictBaseModel
 
@@ -43,4 +43,4 @@ class LedgerCorrection(LedgerCorrectionDraft):
 
     @property
     def synthetic_event_origin(self) -> EventOrigin:
-        return EventOrigin(location=EventLocation.INTERNAL, external_id=str(self.id))
+        return EventOrigin(location=Location.INTERNAL, external_id=str(self.id))

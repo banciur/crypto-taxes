@@ -11,7 +11,7 @@ from accounts import KRAKEN_ACCOUNT_ID
 from db.acquisition_disposal import AcquisitionDisposalProjectionRepository
 from domain.acquisition_disposal.models import AcquisitionLot, DisposalLink
 from domain.acquisition_disposal.projector import AcquisitionDisposalProjection
-from domain.ledger import EventLocation, EventOrigin
+from domain.ledger import EventOrigin, Location
 from tests.constants import BTC
 
 
@@ -35,7 +35,7 @@ def _acquisition_lot(
     cost_per_unit: Decimal,
 ) -> AcquisitionLot:
     return AcquisitionLot(
-        event_origin=EventOrigin(location=EventLocation.KRAKEN, external_id=external_id),
+        event_origin=EventOrigin(location=Location.KRAKEN, external_id=external_id),
         account_chain_id=KRAKEN_ACCOUNT_ID,
         asset_id=BTC,
         is_fee=False,
@@ -54,7 +54,7 @@ def _disposal_link(
     proceeds_total: Decimal,
 ) -> DisposalLink:
     return DisposalLink(
-        event_origin=EventOrigin(location=EventLocation.KRAKEN, external_id=external_id),
+        event_origin=EventOrigin(location=Location.KRAKEN, external_id=external_id),
         account_chain_id=KRAKEN_ACCOUNT_ID,
         asset_id=BTC,
         is_fee=False,
