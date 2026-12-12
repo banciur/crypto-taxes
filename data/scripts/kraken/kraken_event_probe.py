@@ -17,8 +17,10 @@ if str(SRC_DIR) not in sys.path:
 
 from collections import Counter
 
+from in_memory_catalog import in_memory_catalog
+
 from domain.ledger import LedgerEvent
-from importers.kraken import KrakenImporter, KrakenLedgerEntry
+from importers.kraken.kraken_importer import KrakenImporter, KrakenLedgerEntry
 
 UNKNOWN_PRINT_LIMIT = 150
 # Set to a Kraken ledger row type (e.g., "deposit") to list all unresolved groups containing that type.
@@ -46,7 +48,7 @@ class GroupResolution:
 
 def resolve_group(importer: KrakenImporter, entries: Sequence[KrakenLedgerEntry]) -> LedgerEvent | None:
     """Invoke the real importer logic and return whatever it emits (including None)."""
-    return importer._build_event(list(entries))  # type: ignore[attr-defined]
+    return importer._build_event(list(entries))
 
 
 def iter_group_resolutions(
@@ -98,10 +100,11 @@ def print_unknown_details(failures: list[GroupResolution]) -> None:
 
 
 def summarize(path: Path) -> None:
-    importer = KrakenImporter(str(path))
-    entries = importer._read_entries()  # type: ignore[attr-defined]
-    entries = importer._preprocess_entries(entries)  # type: ignore[attr-defined]
-    groups = importer._group_by_refid(entries)  # type: ignore[attr-defined]
+    importer = KrakenImporter(str(path), in_memory_catalog())
+    entries = importer._read_entries()
+    importer._resolve_assets(entries)
+    entries = importer._preprocess_entries(entries)
+    groups = importer._group_by_refid(entries)
 
     total_groups = len(groups)
     total_rows = len(entries)

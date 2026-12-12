@@ -40,7 +40,7 @@ class LedgerLegOrm(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     event_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("ledger_events.id"), nullable=False)
-    asset_id: Mapped[str] = mapped_column(String, nullable=False)
+    asset_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
     quantity: Mapped[Decimal] = mapped_column(DecimalAsString, nullable=False)
     account_chain_id: Mapped[str] = mapped_column(String, nullable=False)
     is_fee: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
