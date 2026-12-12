@@ -12,7 +12,7 @@ from pydantic import Field, StringConstraints, field_validator
 from errors import CryptoTaxesError
 from pydantic_base import StrictBaseModel
 
-AssetId = NewType("AssetId", str)
+AssetId = NewType("AssetId", UUID)
 DisposalId = NewType("DisposalId", UUID)
 LedgerEventId = NewType("LedgerEventId", UUID)
 LegId = NewType("LegId", UUID)
@@ -30,6 +30,10 @@ class Location(StrEnum):
     COINBASE = "COINBASE"
     BINANCE = "BINANCE"
     INTERNAL = "INTERNAL"
+
+
+EVM_LOCATIONS = frozenset({Location.ETHEREUM, Location.ARBITRUM, Location.BASE, Location.OPTIMISM})
+EXCHANGE_LOCATIONS = frozenset({Location.KRAKEN, Location.COINBASE, Location.BINANCE})
 
 
 class EventOrigin(StrictBaseModel):
