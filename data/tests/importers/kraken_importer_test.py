@@ -478,6 +478,16 @@ def test_asset_codes_resolve_through_catalog(tmp_path: Path, asset_catalog: Asse
     assert event.legs[0].asset_id == _kraken_asset_id(asset_catalog, "DOT")
 
 
+def test_lowercase_asset_code_resolves_through_alias(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
+    file = tmp_path / "lowercase.csv"
+    write_csv(file, [ledger_row(ts=DEFAULT_TS, tx_type="deposit", asset="eth2.s", amount="1.0000")])
+
+    importer = KrakenImporter(str(file), asset_catalog)
+    event = importer.load_events()[0]
+
+    assert event.legs[0].asset_id == ETH.asset.id
+
+
 def test_earn_reward_event(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     file = tmp_path / "earn_reward.csv"
     write_csv(

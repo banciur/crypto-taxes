@@ -190,6 +190,29 @@ def test_singleton_buy_synthesizes_quote_leg(asset_catalog: AssetCatalogReposito
     }
 
 
+def test_lowercase_currency_resolves_through_alias(asset_catalog: AssetCatalogRepository) -> None:
+    buy_id = "buy-1"
+    acquired_amount = Decimal("0.5")
+    total_eur = Decimal("10.00")
+    buy_row = transaction(
+        tx_id="buy-row",
+        tx_type="buy",
+        account_id="eth-wallet",
+        amount=acquired_amount,
+        currency="eth2",
+        created_at="2025-10-05T07:59:21Z",
+        native_amount=total_eur,
+        buy={"id": buy_id, "total": money(total_eur, "eur")},
+    )
+
+    events = CoinbaseImporter(service=_StubCoinbaseService(history(buy_row)), catalog=asset_catalog).load_events()
+
+    assert {leg.asset_id: leg.quantity for leg in events[0].legs} == {
+        ETH.asset.id: acquired_amount,
+        EUR.asset.id: -total_eur,
+    }
+
+
 def test_outgoing_send_adds_fee_leg(asset_catalog: AssetCatalogRepository) -> None:
     sent_amount = Decimal("-0.54099118")
     fee_amount = Decimal("0.00203700")

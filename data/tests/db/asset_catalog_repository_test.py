@@ -73,39 +73,56 @@ def test_resolve_uses_stored_representation(repo: AssetCatalogRepository) -> Non
     representation = _exchange(eth, "XETH")
     repo.create(eth, representation)
 
-    assert repo.resolve(representation.location, representation.code) == eth.id
+    assert (
+        repo.resolve(
+            location=representation.location, external_id=representation.code, symbol=eth.symbol, is_spam=False
+        )
+        == eth.id
+    )
 
 
 def test_resolve_joins_asset_by_symbol(repo: AssetCatalogRepository) -> None:
     eth = _asset("ETH")
     repo.create(eth, _exchange(eth, eth.symbol, Location.KRAKEN))
 
-    assert repo.resolve(Location.COINBASE, eth.symbol) == eth.id
+    assert repo.resolve(location=Location.COINBASE, external_id=eth.symbol, symbol=eth.symbol, is_spam=False) == eth.id
     assert repo.find(Location.COINBASE, eth.symbol) == eth
+
+
+def test_resolve_never_joins_token_by_symbol(repo: AssetCatalogRepository) -> None:
+    usdc = _asset("USDC")
+    repo.create(usdc, _exchange(usdc, usdc.symbol, Location.COINBASE))
+
+    asset_id = repo.resolve(location=Location.ETHEREUM, external_id=USDC_CONTRACT, symbol=usdc.symbol, is_spam=False)
+
+    assert repo.get(asset_id) == Asset(id=asset_id, symbol=usdc.symbol, is_spam=False)
+    assert asset_id != usdc.id
 
 
 def test_resolve_joins_symbol_ignoring_case(repo: AssetCatalogRepository) -> None:
     cbeth = _asset("cbETH")
     repo.create(cbeth, _evm(cbeth, contract_address=USDC_CONTRACT))
 
-    assert repo.resolve(Location.COINBASE, cbeth.symbol.upper()) == cbeth.id
+    assert (
+        repo.resolve(
+            location=Location.COINBASE, external_id=cbeth.symbol.upper(), symbol=cbeth.symbol.upper(), is_spam=False
+        )
+        == cbeth.id
+    )
 
 
-def test_resolve_skips_assets_with_representation_in_location(repo: AssetCatalogRepository) -> None:
-    eth = _asset("ETH")
-    repo.create(eth, _exchange(eth, "XETH", Location.KRAKEN))
+def test_resolve_joins_asset_without_representations(repo: AssetCatalogRepository) -> None:
+    usd = _asset("USD")
+    repo.seed([AssetSeed(asset=usd, representations=())])
 
-    asset_id = repo.resolve(Location.KRAKEN, eth.symbol)
-
-    assert asset_id != eth.id
-    assert repo.get(asset_id) == Asset(id=asset_id, symbol=eth.symbol, is_spam=False)
+    assert repo.resolve(location=Location.KRAKEN, external_id=usd.symbol, symbol=usd.symbol, is_spam=False) == usd.id
 
 
 def test_resolve_skips_spam_assets(repo: AssetCatalogRepository) -> None:
     spam = _asset("FOO", is_spam=True)
     repo.create(spam, _evm(spam, contract_address=USDC_CONTRACT))
 
-    asset_id = repo.resolve(Location.COINBASE, spam.symbol)
+    asset_id = repo.resolve(location=Location.COINBASE, external_id=spam.symbol, symbol=spam.symbol, is_spam=False)
 
     assert asset_id != spam.id
     assert repo.get(asset_id) == Asset(id=asset_id, symbol=spam.symbol, is_spam=False)
@@ -114,10 +131,18 @@ def test_resolve_skips_spam_assets(repo: AssetCatalogRepository) -> None:
 def test_resolve_creates_missing_asset(repo: AssetCatalogRepository) -> None:
     code = "NEW"
 
-    asset_id = repo.resolve(Location.KRAKEN, code)
+    asset_id = repo.resolve(location=Location.KRAKEN, external_id=code, symbol=code, is_spam=False)
 
     assert repo.get(asset_id) == Asset(id=asset_id, symbol=code, is_spam=False)
-    assert repo.resolve(Location.KRAKEN, code) == asset_id
+    assert repo.resolve(location=Location.KRAKEN, external_id=code, symbol=code, is_spam=False) == asset_id
+
+
+def test_resolve_creates_spam_asset_for_source_spam(repo: AssetCatalogRepository) -> None:
+    symbol = "USDC"
+
+    asset_id = repo.resolve(location=Location.ETHEREUM, external_id=USDC_CONTRACT, symbol=symbol, is_spam=True)
+
+    assert repo.get(asset_id) == Asset(id=asset_id, symbol=symbol, is_spam=True)
 
 
 def test_resolve_stops_on_several_symbol_matches(repo: AssetCatalogRepository) -> None:
@@ -127,7 +152,7 @@ def test_resolve_stops_on_several_symbol_matches(repo: AssetCatalogRepository) -
     repo.create(second, _exchange(second, "FOO2"))
 
     with pytest.raises(AmbiguousAssetSymbolError) as error:
-        repo.resolve(Location.COINBASE, first.symbol)
+        repo.resolve(location=Location.COINBASE, external_id=first.symbol, symbol=first.symbol, is_spam=False)
 
     assert all(str(asset.id) in str(error.value) for asset in (first, second))
 

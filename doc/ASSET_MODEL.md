@@ -19,7 +19,7 @@ These are models under review, with integration pending. Importers, pricing, per
 
 `external_id` is the identifier within the location: `contract_address` for an EVM representation, `code` for an exchange representation.
 
-`contract_address` is the ERC-20 contract of a token, stored lowercase so uniqueness holds across sources. `None` marks the chain's native coin. An exchange `code` is stored as the exchange reports it.
+`contract_address` is the ERC-20 contract of a token, stored lowercase so uniqueness holds across sources. `None` marks the chain's native coin. An exchange `code` is the common code the exchange importer maps the exchange's own code to, so the importer's alias table decides which exchange codes share one representation (Kraken's `ETH2.S` is stored as `ETH`).
 
 `Location` is a shared string enum for blockchains, exchanges, and internal activity. `EventOrigin.location` uses it to identify where an event belongs; `AssetRepresentation.location` uses it to identify where the representation is valid. `EVM_LOCATIONS` and `EXCHANGE_LOCATIONS` group its values; an `EvmRepresentation` accepts only an EVM location and an `ExchangeRepresentation` only an exchange location.
 
@@ -57,18 +57,18 @@ The catalog is stored with corrections and price overrides in `artifacts/various
 
 ### Seed
 
-Assets that code or configuration refers to by identity, such as the base currency, the numeraire, pegged stables, and the assets in the priced-as mappings, are defined in code with fixed UUIDs. Each definition includes the asset and its EVM representations; an asset seeded without its contracts would be duplicated by the first on-chain import that meets them. Seeding runs when the catalog database is initialized, before any import, and only inserts missing rows. A seeded representation already mapped to a different asset stops startup, because resolving it means merging two assets. Seeded assets are never spam.
+Assets that code or configuration refers to by identity, such as the base currency, the numeraire, pegged stables, and the assets in the priced-as mappings, are defined in code with fixed UUIDs. Each definition includes the asset and its contracts. On-chain tokens never join an asset by symbol, so a contract missing from the definition becomes a separate asset. Seeding runs when the catalog database is initialized, before any import, and only inserts missing rows. A seeded representation already mapped to a different asset stops startup, because resolving it means merging two assets. Seeded assets are never spam.
 
 ### Resolving assets during import
 
-Importers resolve assets through the catalog on every run, so a change to the catalog applies to all events at the next rebuild. Every importer uses the same rule:
+Importers resolve assets through the catalog on every run, so a change to the catalog applies to all events at the next rebuild.
 
-1. A stored representation resolves to its asset.
-2. A token the source flags as spam gets a new spam asset.
-3. Otherwise the representation joins the only asset that is not spam, has the same symbol ignoring case, and has no representation in that location yet.
-4. With no such asset it gets a new asset. When several assets match, the import stops for the operator to decide.
+A representation already in the catalog resolves to its asset. A new representation is resolved by where it comes from:
 
-Exchange importers map exchange-specific codes to common codes before resolving. The rule can join tokens that only share a symbol, such as pool or vault receipts on several chains, and which assets it joins can depend on which importer meets a symbol first. The operator fixes wrong joins in the catalog by hand.
+- **On-chain token:** it gets a new asset, named by the token's symbol and marked spam when the source flags it as spam. It never joins an existing asset, because anyone can deploy a token with any symbol.
+- **Exchange code:** it joins the only non-spam asset with the same symbol (ignoring case), because exchanges curate their listings. With no such asset it gets a new asset. When several assets match, the import stops for the operator to decide. Exchange importers map their own codes to common codes first, and the common code is both `external_id` and symbol.
+
+So several representations share one asset only when the seed or the operator puts them together, or when an exchange code shares the symbol of an asset. The seed is stored before any import, so an exchange code always finds a seeded asset with its symbol.
 
 ## Spam
 

@@ -13,6 +13,8 @@ PRICE_CACHE_DB_PATH = ARTIFACTS_DIR / "price_cache.db"
 CMC_CONFIG_PATH = ARTIFACTS_DIR / "cmc_config.json"
 DB_PATH = ARTIFACTS_DIR / "crypto_taxes.db"
 VARIOUS_PERSISTENT_DB_PATH = ARTIFACTS_DIR / "various_persistent.db"
+# TEMP(asset-catalog): migration-only input, removed when the asset catalog migration is over.
+ASSET_MIGRATION_GROUPS_PATH = ARTIFACTS_DIR / "asset_migration_groups.json"
 
 # Pricing model configuration.
 BASE_CURRENCY_ASSET_ID = AssetId("EUR")

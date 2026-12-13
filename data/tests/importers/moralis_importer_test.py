@@ -1,23 +1,19 @@
-from collections.abc import Generator, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, NamedTuple, cast
 
 import pytest
-from sqlalchemy import Engine, select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session
 
 from accounts import AccountRegistry, RealAccountConfig
-from db.ledger_corrections import (
-    LedgerCorrectionAutoSuppressionOrm,
-    LedgerCorrectionOrm,
-    LedgerCorrectionRepository,
-)
-from db.various_persistent import VariousPersistentBase
-from domain.correction import LedgerCorrection
-from domain.ledger import AccountChainId, AssetId
+from db.asset_catalog import seed
+from db.asset_catalog.repository import AssetCatalogRepository
+from db.ledger_corrections import LedgerCorrectionRepository
+from domain.assets import Asset
+from domain.correction import LedgerCorrectionDraft
+from domain.ledger import AccountChainId, EventOrigin
 from importers.moralis.moralis_importer import (
-    NATIVE_ASSET_ID,
     MoralisEventParseError,
     MoralisImporter,
     MoralisValueParseError,
@@ -26,7 +22,7 @@ from importers.moralis.moralis_importer import (
 from services.moralis import MoralisService
 from tests.constants import ETH, ETH_ADDRESS, ETH_TX_HASH, LOCATION, USDC
 
-GTUSDCP = AssetId("gtusdcp")
+BASE_USDC_CONTRACT = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 BLOCK_TS = "2025-05-16T05:04:40.000Z"
 ETH_ADDRESS_2 = "0xb4b8b6f88361f48403514059f1f16c8e78d61ffd"
 NULL_ADDRESS = "0x0000000000000000000000000000000000000000"
@@ -40,13 +36,13 @@ def _build_tx(
     from_address: str = ETH_ADDRESS_2,
     transaction_fee: str = "0",
     method_label: str | None = None,
-    possible_spam: bool | None = None,
     receipt_status: str | None = None,
+    tx_hash: str = ETH_TX_HASH,
 ) -> dict[str, object]:
     tx: dict[str, object] = {
         "block_timestamp": BLOCK_TS,
         "location": LOCATION,
-        "hash": ETH_TX_HASH,
+        "hash": tx_hash,
         "from_address": from_address,
         "native_transfers": native_transfers,
         "erc20_transfers": erc20_transfers if erc20_transfers is not None else [],
@@ -54,8 +50,6 @@ def _build_tx(
     }
     if method_label is not None:
         tx["method_label"] = method_label
-    if possible_spam is not None:
-        tx["possible_spam"] = possible_spam
     if receipt_status is not None:
         tx["receipt_status"] = receipt_status
     return tx
@@ -95,8 +89,9 @@ def _erc20_transfer(
     amount: Decimal,
     symbol: str,
     token: str,
-    value: str = "0",
+    value: str = "1",
     token_decimals: str | None = None,
+    possible_spam: bool = False,
 ) -> dict[str, object]:
     transfer: dict[str, object] = {
         "from_address": from_address,
@@ -105,6 +100,7 @@ def _erc20_transfer(
         "value_formatted": str(amount),
         "token_symbol": symbol,
         "address": token,
+        "possible_spam": possible_spam,
     }
     if token_decimals is not None:
         transfer["token_decimals"] = token_decimals
@@ -132,31 +128,32 @@ class _StubMoralisService:
 class _ImporterTestContext(NamedTuple):
     importer: MoralisImporter
     correction_repo: LedgerCorrectionRepository
+    catalog: AssetCatalogRepository
     service: _StubMoralisService
 
 
 @pytest.fixture()
-def test_ctx(db_engine: Engine) -> Generator[_ImporterTestContext]:
-    VariousPersistentBase.metadata.create_all(db_engine)
-    with sessionmaker(db_engine)() as session:
-        repo = LedgerCorrectionRepository(session)
-        service = _StubMoralisService()
-        importer = MoralisImporter(
-            service=cast(MoralisService, service),
-            account_registry=AccountRegistry(
-                real_accounts=[
-                    RealAccountConfig(
-                        name="Wallet",
-                        address=ETH_ADDRESS,
-                        locations=frozenset([LOCATION]),
-                        skip_sync=False,
-                    )
-                ]
-            ),
-            correction_repository=repo,
-        )
-        yield _ImporterTestContext(importer=importer, correction_repo=repo, service=service)
-    VariousPersistentBase.metadata.drop_all(db_engine)
+def test_ctx(various_persistent_session: Session, asset_catalog: AssetCatalogRepository) -> _ImporterTestContext:
+    service = _StubMoralisService()
+    correction_repo = LedgerCorrectionRepository(various_persistent_session)
+    importer = MoralisImporter(
+        service=cast(MoralisService, service),
+        account_registry=AccountRegistry(
+            real_accounts=[
+                RealAccountConfig(
+                    name="Wallet",
+                    address=ETH_ADDRESS,
+                    locations=frozenset([LOCATION]),
+                    skip_sync=False,
+                )
+            ]
+        ),
+        catalog=asset_catalog,
+        correction_repository=correction_repo,
+    )
+    return _ImporterTestContext(
+        importer=importer, correction_repo=correction_repo, catalog=asset_catalog, service=service
+    )
 
 
 def test_native_transfer_builds_incoming_leg(test_ctx: _ImporterTestContext) -> None:
@@ -166,7 +163,7 @@ def test_native_transfer_builds_incoming_leg(test_ctx: _ImporterTestContext) -> 
         "to_address": ETH_ADDRESS,
         "value": "500000000000000000",
         "value_formatted": str(amount),
-        "token_symbol": NATIVE_ASSET_ID,
+        "token_symbol": "ETH",
         "internal_transaction": False,
     }
     tx = _build_tx(native_transfers=[transfer])
@@ -181,7 +178,7 @@ def test_native_transfer_builds_incoming_leg(test_ctx: _ImporterTestContext) -> 
 
     assert len(event.legs) == 1
     leg = event.legs[0]
-    assert leg.asset_id == NATIVE_ASSET_ID
+    assert leg.asset_id == ETH
     assert leg.quantity == amount
     assert leg.account_chain_id == AccountChainId(f"{LOCATION.value}:{ETH_ADDRESS}")
 
@@ -194,7 +191,7 @@ def test_native_transfer_dedupes_internal_and_external(test_ctx: _ImporterTestCo
         "to_address": ETH_ADDRESS,
         "value": value,
         "value_formatted": str(amount),
-        "token_symbol": NATIVE_ASSET_ID,
+        "token_symbol": "ETH",
         "internal_transaction": False,
     }
     internal = {
@@ -202,7 +199,7 @@ def test_native_transfer_dedupes_internal_and_external(test_ctx: _ImporterTestCo
         "to_address": ETH_ADDRESS,
         "value": value,
         "value_formatted": str(amount),
-        "token_symbol": NATIVE_ASSET_ID,
+        "token_symbol": "ETH",
         "internal_transaction": True,
     }
     tx = _build_tx(native_transfers=[external, internal])
@@ -354,7 +351,7 @@ def test_erc20_legs_net_per_asset_and_account(test_ctx: _ImporterTestContext) ->
 
     assert event is not None
     assert len(event.legs) == 1
-    assert event.legs[0].asset_id == AssetId(symbol)
+    assert event.legs[0].asset_id == seed.WETH.asset.id
     assert event.legs[0].quantity == amount_in - amount_out
     assert event.legs[0].account_chain_id == AccountChainId(f"{LOCATION.value}:{ETH_ADDRESS}")
     assert event.legs[0].is_fee is False
@@ -405,7 +402,7 @@ def test_erc20_legs_sum_exact_atomic_values_before_collapsing(test_ctx: _Importe
 
     assert event is not None
     assert len(event.legs) == 1
-    assert event.legs[0].asset_id == AssetId(symbol)
+    assert test_ctx.catalog.find(LOCATION, token) == Asset(id=event.legs[0].asset_id, symbol=symbol, is_spam=False)
     assert event.legs[0].quantity == expected_quantity
     assert event.legs[0].account_chain_id == AccountChainId(f"{LOCATION.value}:{ETH_ADDRESS}")
     assert event.legs[0].is_fee is False
@@ -421,7 +418,7 @@ def test_collapse_keeps_fee_and_non_fee_legs_separate(test_ctx: _ImporterTestCon
                 "to_address": ETH_ADDRESS_2,
                 "value": "500000000000000000",
                 "value_formatted": str(amount),
-                "token_symbol": NATIVE_ASSET_ID,
+                "token_symbol": "ETH",
                 "internal_transaction": False,
             }
         ],
@@ -448,6 +445,7 @@ def test_fee_native_transfers_are_not_double_counted(test_ctx: _ImporterTestCont
         (Decimal("0.000000014158945734"), "14158945734", NULL_ADDRESS),
     ]
     fee = sum((amount for amount, _, _ in fee_components), Decimal(0))
+    gtusdcp_token = "0xc30ce6a5758786e0f640cc5f881dd96e9a1c5c59"
     tx = _build_tx(
         native_transfers=[
             _outgoing_native_transfer(amount=amount, value=value, to_address=to_address)
@@ -459,7 +457,7 @@ def test_fee_native_transfers_are_not_double_counted(test_ctx: _ImporterTestCont
                 to_address=ETH_ADDRESS,
                 amount=Decimal("18.211177826219392142"),
                 symbol="gtusdcp",
-                token="0xc30ce6a5758786e0f640cc5f881dd96e9a1c5c59",
+                token=gtusdcp_token,
                 value="18211177826219392142",
                 token_decimals="18",
             ),
@@ -468,7 +466,7 @@ def test_fee_native_transfers_are_not_double_counted(test_ctx: _ImporterTestCont
                 to_address="0x79481c87f24a3c4332442a2e9faaf675e5f141f0",
                 amount=Decimal("18.3729"),
                 symbol="USDC",
-                token="0x0b2c639c533813f4aa9d7837caf62653d097ff85",
+                token=BASE_USDC_CONTRACT,
                 value="18372900",
                 token_decimals="6",
             ),
@@ -480,12 +478,14 @@ def test_fee_native_transfers_are_not_double_counted(test_ctx: _ImporterTestCont
     event = test_ctx.importer._build_event(tx)
 
     expected_account_chain_id = AccountChainId(f"{LOCATION.value}:{ETH_ADDRESS}")
+    gtusdcp = test_ctx.catalog.find(LOCATION, gtusdcp_token)
 
     assert event is not None
+    assert gtusdcp is not None
     assert len(event.legs) == 3
     assert [leg for leg in event.legs if leg.asset_id == ETH and leg.is_fee is False] == []
     assert {(leg.asset_id, leg.is_fee): leg.quantity for leg in event.legs} == {
-        (GTUSDCP, False): Decimal("18.211177826219392142"),
+        (gtusdcp.id, False): Decimal("18.211177826219392142"),
         (USDC, False): Decimal("-18.3729"),
         (ETH, True): -fee,
     }
@@ -598,7 +598,7 @@ def test_erc20_without_decimals_falls_back_to_raw_value(test_ctx: _ImporterTestC
 
     assert event is not None
     assert len(event.legs) == 1
-    assert event.legs[0].asset_id == AssetId(token)
+    assert test_ctx.catalog.find(LOCATION, token) == Asset(id=event.legs[0].asset_id, symbol=token, is_spam=False)
     assert event.legs[0].quantity == Decimal(777)
     assert event.legs[0].account_chain_id == AccountChainId(f"{LOCATION.value}:{ETH_ADDRESS}")
     assert event.legs[0].is_fee is False
@@ -627,53 +627,78 @@ def test_load_events_fetches_transactions_for_registry_real_accounts(test_ctx: _
     assert test_ctx.service.sync_accounts == test_ctx.importer.account_registry.real_accounts()
 
 
-def test_load_events_marks_moralis_spam_transactions(test_ctx: _ImporterTestContext) -> None:
-    tx = _build_tx(native_transfers=[_native_transfer(Decimal("0.5"))], possible_spam=True)
-    test_ctx.service.set_transactions([tx])
+def test_erc20_between_unowned_addresses_is_not_resolved(test_ctx: _ImporterTestContext) -> None:
+    token = "0x1111111111111111111111111111111111111111"
+    tx = _build_tx(
+        native_transfers=[_native_transfer(Decimal("0.5"))],
+        erc20_transfers=[
+            _erc20_transfer(
+                from_address=ETH_ADDRESS_2, to_address=NULL_ADDRESS, amount=Decimal(1), symbol="FOO", token=token
+            )
+        ],
+    )
 
-    events = test_ctx.importer.load_events()
-
-    assert len(events) == 1
-    corrections = test_ctx.correction_repo.list()
-    assert len(corrections) == 1
-    assert corrections[0].sources == frozenset([events[0].event_origin])
-    assert corrections[0].timestamp == events[0].timestamp
-    assert corrections[0].legs == frozenset()
-
-
-def test_load_events_does_not_mark_non_spam_transactions(test_ctx: _ImporterTestContext) -> None:
-    tx = _build_tx(native_transfers=[_native_transfer(Decimal("0.5"))], possible_spam=False)
-    test_ctx.service.set_transactions([tx])
-
-    events = test_ctx.importer.load_events()
-
-    assert len(events) == 1
-    assert test_ctx.correction_repo.list() == []
-
-
-def test_load_events_preserves_manual_spam_removals(test_ctx: _ImporterTestContext) -> None:
-    tx = _build_tx(native_transfers=[_native_transfer(Decimal("0.5"))], possible_spam=True)
-    test_ctx.service.set_transactions([tx])
     event = test_ctx.importer._build_event(tx)
+
     assert event is not None
-    event_origin = event.event_origin
+    assert [leg.asset_id for leg in event.legs] == [ETH]
+    assert test_ctx.catalog.find(LOCATION, token) is None
+
+
+def test_source_spam_token_gets_new_spam_asset(test_ctx: _ImporterTestContext) -> None:
+    token = "0x2222222222222222222222222222222222222222"
+    symbol = "USDC"
+    tx = _build_tx(
+        native_transfers=[],
+        erc20_transfers=[
+            _erc20_transfer(
+                from_address=ETH_ADDRESS_2,
+                to_address=ETH_ADDRESS,
+                amount=Decimal(1),
+                symbol=symbol,
+                token=token,
+                possible_spam=True,
+            )
+        ],
+    )
+
+    event = test_ctx.importer._build_event(tx)
+
+    assert event is not None
+    assert event.legs[0].asset_id != USDC
+    assert test_ctx.catalog.find(LOCATION, token) == Asset(id=event.legs[0].asset_id, symbol=symbol, is_spam=True)
+
+
+def test_load_events_marks_token_spam_when_all_its_transactions_are_discarded(test_ctx: _ImporterTestContext) -> None:
+    discarded_only_token = "0x3333333333333333333333333333333333333333"
+    shared_token = "0x4444444444444444444444444444444444444444"
+    discarded_hash = "0xdiscarded"
+
+    def incoming(token: str, symbol: str) -> dict[str, object]:
+        return _erc20_transfer(
+            from_address=ETH_ADDRESS_2, to_address=ETH_ADDRESS, amount=Decimal(1), symbol=symbol, token=token
+        )
+
+    test_ctx.service.set_transactions(
+        [
+            _build_tx(
+                native_transfers=[],
+                erc20_transfers=[incoming(discarded_only_token, "FAKE"), incoming(shared_token, "REAL")],
+                tx_hash=discarded_hash,
+            ),
+            _build_tx(native_transfers=[], erc20_transfers=[incoming(shared_token, "REAL")]),
+        ]
+    )
     test_ctx.correction_repo.create(
-        LedgerCorrection(
-            timestamp=event.timestamp,
-            sources=frozenset([event_origin]),
+        LedgerCorrectionDraft(
+            timestamp=datetime.fromisoformat(BLOCK_TS),
+            sources=frozenset([EventOrigin(location=LOCATION, external_id=discarded_hash)]),
         )
     )
-    test_ctx.correction_repo.delete(test_ctx.correction_repo.list()[0].id)
 
-    events = test_ctx.importer.load_events()
+    test_ctx.importer.load_events()
 
-    assert len(events) == 1
-    assert events[0].event_origin == event_origin
-    assert test_ctx.correction_repo.list() == []
-    assert test_ctx.correction_repo._session.execute(select(LedgerCorrectionOrm)).scalars().all() == []
-    suppression_rows = (
-        test_ctx.correction_repo._session.execute(select(LedgerCorrectionAutoSuppressionOrm)).scalars().all()
-    )
-    assert len(suppression_rows) == 1
-    assert suppression_rows[0].origin_location == event_origin.location.value
-    assert suppression_rows[0].origin_external_id == event_origin.external_id
+    discarded_only = test_ctx.catalog.find(LOCATION, discarded_only_token)
+    shared = test_ctx.catalog.find(LOCATION, shared_token)
+    assert discarded_only is not None and discarded_only.is_spam is True
+    assert shared is not None and shared.is_spam is False

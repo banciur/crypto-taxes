@@ -104,10 +104,12 @@ class KrakenImporter:
         return events
 
     def _resolve_assets(self, entries: Iterable[KrakenLedgerEntry]) -> None:
-        self._asset_ids = {
-            code: self._catalog.resolve(Location.KRAKEN, _ASSET_ALIASES.get(code, code))
-            for code in {entry.asset for entry in entries}
-        }
+        self._asset_ids = {}
+        for code in {entry.asset for entry in entries}:
+            common_code = _ASSET_ALIASES.get(code.upper(), code.upper())
+            self._asset_ids[code] = self._catalog.resolve(
+                location=Location.KRAKEN, external_id=common_code, symbol=common_code, is_spam=False
+            )
 
     def _ledger_leg(self, entry: KrakenLedgerEntry, quantity: Decimal) -> LedgerLeg:
         return LedgerLeg(

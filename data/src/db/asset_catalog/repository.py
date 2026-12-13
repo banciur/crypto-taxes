@@ -6,6 +6,7 @@ from pydantic import model_validator
 from sqlalchemy import Boolean, ForeignKey, Index, String, UniqueConstraint, Uuid, func, select, text
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
+from db.mixins import TimestampAuditMixin
 from db.various_persistent import VariousPersistentBase
 from domain.assets import (
     Asset,
@@ -14,14 +15,14 @@ from domain.assets import (
     EvmRepresentation,
     ExchangeRepresentation,
 )
-from domain.ledger import EVM_LOCATIONS, AssetId, Location
+from domain.ledger import EVM_LOCATIONS, EXCHANGE_LOCATIONS, AssetId, Location
 from errors import CryptoTaxesError
 from pydantic_base import StrictBaseModel
 
 logger = logging.getLogger(__name__)
 
 
-class AssetOrm(VariousPersistentBase):
+class AssetOrm(TimestampAuditMixin, VariousPersistentBase):
     __tablename__ = "assets"
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
@@ -31,7 +32,7 @@ class AssetOrm(VariousPersistentBase):
     representations: Mapped[list[AssetRepresentationOrm]] = relationship(lazy="selectin")
 
 
-class AssetRepresentationOrm(VariousPersistentBase):
+class AssetRepresentationOrm(TimestampAuditMixin, VariousPersistentBase):
     __tablename__ = "asset_representations"
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -82,33 +83,34 @@ class AssetCatalogRepository:
         row = self._representation_row(location, external_id)
         return None if row is None else self.get(AssetId(row.asset_id))
 
-    def resolve(self, location: Location, external_id: str) -> AssetId:
+    def resolve(self, *, location: Location, external_id: str, symbol: str, is_spam: bool) -> AssetId:
         representation = self._representation_row(location, external_id)
         if representation is not None:
             return AssetId(representation.asset_id)
 
-        candidates = (
-            self._session.execute(
-                select(AssetOrm).where(
-                    func.upper(AssetOrm.symbol) == external_id.upper(),
-                    AssetOrm.is_spam.is_(False),
-                    ~AssetOrm.representations.any(AssetRepresentationOrm.location == location.value),
+        asset_id: AssetId | None = None
+        if location in EXCHANGE_LOCATIONS and not is_spam:
+            candidates = (
+                self._session.execute(
+                    select(AssetOrm).where(
+                        func.upper(AssetOrm.symbol) == symbol.upper(),
+                        AssetOrm.is_spam.is_(False),
+                    )
                 )
+                .scalars()
+                .all()
             )
-            .scalars()
-            .all()
-        )
-        if len(candidates) > 1:
-            raise AmbiguousAssetSymbolError(
-                f"{location.value}/{external_id} matches several assets: "
-                + ", ".join(str(candidate.id) for candidate in candidates)
-            )
-        if candidates:
-            asset_id = AssetId(candidates[0].id)
-            logger.info("%s/%s joined asset %s by symbol", location.value, external_id, asset_id)
-        else:
+            if len(candidates) > 1:
+                raise AmbiguousAssetSymbolError(
+                    f"{location.value}/{external_id} ({symbol}) matches several assets: "
+                    + ", ".join(str(candidate.id) for candidate in candidates)
+                )
+            if candidates:
+                asset_id = AssetId(candidates[0].id)
+                logger.info("%s/%s joined asset %s by symbol %s", location.value, external_id, asset_id, symbol)
+        if asset_id is None:
             asset_id = AssetId(uuid4())
-            self._session.add(self._asset_row(Asset(id=asset_id, symbol=external_id, is_spam=False)))
+            self._session.add(self._asset_row(Asset(id=asset_id, symbol=symbol, is_spam=is_spam)))
         self._session.add(AssetRepresentationOrm(asset_id=asset_id, location=location.value, external_id=external_id))
         self._session.commit()
         return asset_id

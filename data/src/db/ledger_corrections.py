@@ -54,13 +54,6 @@ class LedgerCorrectionSourceOrm(VariousPersistentBase):
     correction: Mapped[LedgerCorrectionOrm] = relationship(back_populates="sources")
 
 
-class LedgerCorrectionAutoSuppressionOrm(VariousPersistentBase):
-    __tablename__ = "ledger_correction_auto_suppressions"
-
-    origin_location: Mapped[str] = mapped_column(String, primary_key=True, nullable=False)
-    origin_external_id: Mapped[str] = mapped_column(String, primary_key=True, nullable=False)
-
-
 class LedgerCorrectionLegOrm(VariousPersistentBase):
     __tablename__ = "ledger_correction_legs"
 
@@ -119,40 +112,19 @@ class LedgerCorrectionRepository:
         if row is None:
             return
 
-        for source in row.sources:
-            self._ensure_auto_suppression(
-                origin_location=source.origin_location,
-                origin_external_id=source.origin_external_id,
-            )
         self._session.delete(row)
         self._session.commit()
 
-    def has_active_source(self, event_origin: EventOrigin) -> bool:
-        stmt = select(LedgerCorrectionSourceOrm.correction_id).where(
-            LedgerCorrectionSourceOrm.origin_location == event_origin.location.value,
-            LedgerCorrectionSourceOrm.origin_external_id == event_origin.external_id,
-        )
-        return self._session.execute(stmt).scalar_one_or_none() is not None
-
-    def is_auto_suppressed(self, event_origin: EventOrigin) -> bool:
-        stmt = select(LedgerCorrectionAutoSuppressionOrm.origin_external_id).where(
-            LedgerCorrectionAutoSuppressionOrm.origin_location == event_origin.location.value,
-            LedgerCorrectionAutoSuppressionOrm.origin_external_id == event_origin.external_id,
-        )
-        return self._session.execute(stmt).scalar_one_or_none() is not None
-
-    def _ensure_auto_suppression(self, *, origin_location: str, origin_external_id: str) -> None:
-        existing = self._session.get(
-            LedgerCorrectionAutoSuppressionOrm,
-            (origin_location, origin_external_id),
-        )
-        if existing is None:
-            self._session.add(
-                LedgerCorrectionAutoSuppressionOrm(
-                    origin_location=origin_location,
-                    origin_external_id=origin_external_id,
-                )
-            )
+    # TEMP(asset-catalog): migration-only spam reads discards without converting legs, whose asset ids are not
+    # catalog ids yet. Removed when the asset catalog migration is over.
+    def single_source_discard_origins(self) -> set[EventOrigin]:
+        rows = self._session.execute(select(LedgerCorrectionOrm)).unique().scalars().all()
+        return {
+            EventOrigin(location=Location(source.origin_location), external_id=source.origin_external_id)
+            for row in rows
+            if len(row.sources) == 1 and not row.legs
+            for source in row.sources
+        }
 
     @staticmethod
     def _to_domain(row: LedgerCorrectionOrm) -> LedgerCorrection:

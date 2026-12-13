@@ -1,5 +1,6 @@
 import logging
 from abc import ABC
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -7,9 +8,10 @@ from functools import partial
 from typing import Any, cast
 
 from accounts import AccountRegistry
+from db.asset_catalog.repository import AssetCatalogRepository
 from db.ledger_corrections import LedgerCorrectionRepository
-from domain.correction import LedgerCorrectionDraft
 from domain.ledger import (
+    EVM_LOCATIONS,
     AccountChainId,
     AssetId,
     EventOrigin,
@@ -25,7 +27,6 @@ from utils.misc import decimal_from_atomic_value, ensure_utc_datetime
 logger = logging.getLogger(__name__)
 
 INGESTION_SOURCE = "moralis"
-NATIVE_ASSET_ID = AssetId("ETH")
 FEE_NATIVE_TRANSFER_DESTINATIONS = frozenset(
     [
         WalletAddress("0x0000000000000000000000000000000000000000"),
@@ -120,19 +121,6 @@ def _collapse_legs(legs: Iterable[LedgerLeg]) -> list[LedgerLeg]:
     return collapsed
 
 
-def native_asset_id(transfer: Mapping[str, Any]) -> AssetId:
-    asset_id = AssetId(str(transfer["token_symbol"]))
-    assert asset_id.upper() == NATIVE_ASSET_ID, f"Unexpected native token symbol: {asset_id}"
-    return NATIVE_ASSET_ID
-
-
-def erc20_asset_id(transfer: Mapping[str, Any]) -> AssetId:
-    token_symbol = str(transfer.get("token_symbol") or "").strip()
-    if token_symbol:
-        return AssetId(token_symbol)
-    return AssetId(_normalize_address(transfer["address"]))
-
-
 def _parse_decimal_string(*, raw_value: object, field_name: str, require_integral: bool) -> Decimal:
     if not isinstance(raw_value, str):
         raise MoralisValueParseError(f"Unexpected {field_name} type: {type(raw_value)}")
@@ -180,57 +168,88 @@ class MoralisImporter:
         *,
         service: MoralisService,
         account_registry: AccountRegistry,
+        catalog: AssetCatalogRepository,
         correction_repository: LedgerCorrectionRepository,
         sync_mode: SyncMode = SyncMode.BUDGET,
     ) -> None:
         self.service = service
         self.account_registry = account_registry
         self.sync_mode = sync_mode
-        self.correction_repository = correction_repository
+        self._catalog = catalog
+        self._native_assets = {
+            location: asset for location in EVM_LOCATIONS if (asset := catalog.find(location, None)) is not None
+        }
+        # TEMP(asset-catalog): the correction repository is only used by migration-only spam.
+        self._correction_repository = correction_repository
+        self._migration_spam: set[tuple[Location, str]] = set()
 
     def load_events(self) -> list[LedgerEvent]:
         transactions = self.service.get_transactions(
             sync_accounts=self.account_registry.real_accounts(),
             sync_mode=self.sync_mode,
         )
-        events: list[LedgerEvent] = []
 
+        # TEMP(asset-catalog): migration-only spam. A token is spam when every successful transaction that moves it
+        # to or from an owned account is claimed by a discard correction with one source and no legs.
+        discarded = self._correction_repository.single_source_discard_origins()
+        token_origins: dict[tuple[Location, str], set[EventOrigin]] = defaultdict(set)
         for tx in transactions:
-            event = self._build_event(tx)
-            if event is None:
+            if _is_tx_failed(tx):
                 continue
-            events.append(event)
-            if (
-                tx.get("possible_spam")
-                and not self.correction_repository.has_active_source(event.event_origin)
-                and not self.correction_repository.is_auto_suppressed(event.event_origin)
-            ):
-                self.correction_repository.create(
-                    LedgerCorrectionDraft(
-                        timestamp=event.timestamp,
-                        sources=frozenset([event.event_origin]),
+            location = tx["location"]
+            for transfer in tx["erc20_transfers"]:
+                if transfer["value"] != "0" and any(
+                    self.account_registry.resolve_owned_id(location=location, address=_wallet_address(address))
+                    for address in (transfer["from_address"], transfer["to_address"])
+                ):
+                    token_origins[(location, _normalize_address(transfer["address"]))].add(
+                        EventOrigin(location=location, external_id=str(tx["hash"]))
                     )
-                )
+        self._migration_spam = {token for token, origins in token_origins.items() if origins <= discarded}
 
+        events = [event for tx in transactions if (event := self._build_event(tx)) is not None]
         events.sort(key=lambda evt: evt.timestamp)
         return events
+
+    def _native_asset_id(self, location: Location, transfer: Mapping[str, Any]) -> AssetId:
+        asset = self._native_assets[location]
+        assert str(transfer["token_symbol"]).upper() == asset.symbol, (
+            f"Unexpected native token symbol: {transfer['token_symbol']}"
+        )
+        return asset.id
+
+    def _token_asset_id(self, location: Location, transfer: Mapping[str, Any]) -> AssetId:
+        contract = _normalize_address(transfer["address"])
+
+        return self._catalog.resolve(
+            location=location,
+            external_id=contract,
+            symbol=str(transfer.get("token_symbol") or "").strip() or contract,
+            # TEMP(asset-catalog): migration-only spam joins the source's spam flag.
+            is_spam=bool(transfer.get("possible_spam")) or (location, contract) in self._migration_spam,
+        )
 
     def _legs_for_transfer(
         self,
         transfer: Mapping[str, Any],
         *,
         location: Location,
-        asset_id_for_transfer: Callable[[Mapping[str, Any]], AssetId],
+        asset_id_for_transfer: Callable[[Location, Mapping[str, Any]], AssetId],
     ) -> Iterable[LedgerLeg]:
         quantity = _obtain_value(transfer)
         if quantity == 0:
             return ()
 
-        legs = []
-        asset_id = asset_id_for_transfer(transfer)
         resolve_owned_id = partial(self.account_registry.resolve_owned_id, location=location)
+        from_address_chain_id = resolve_owned_id(address=_wallet_address(transfer["from_address"]))
+        to_address_chain_id = resolve_owned_id(address=_wallet_address(transfer["to_address"]))
+        if from_address_chain_id is None and to_address_chain_id is None:
+            return ()
 
-        if from_address_chain_id := resolve_owned_id(address=_wallet_address(transfer["from_address"])):
+        legs = []
+        asset_id = asset_id_for_transfer(location, transfer)
+
+        if from_address_chain_id:
             legs.append(
                 LedgerLeg(
                     asset_id=asset_id,
@@ -240,7 +259,7 @@ class MoralisImporter:
                 )
             )
 
-        if to_address_chain_id := resolve_owned_id(address=_wallet_address(transfer["to_address"])):
+        if to_address_chain_id:
             legs.append(
                 LedgerLeg(
                     asset_id=asset_id,
@@ -301,7 +320,7 @@ class MoralisImporter:
                 assert fee >= 0, f"Unexpected negative transaction fee: {fee}"
                 legs.append(
                     LedgerLeg(
-                        asset_id=NATIVE_ASSET_ID,
+                        asset_id=self._native_assets[location].id,
                         quantity=-fee,
                         account_chain_id=sender_account_chain_id,
                         is_fee=True,
@@ -321,10 +340,10 @@ class MoralisImporter:
                 legs_for_transfer = partial(self._legs_for_transfer, location=location)
 
                 for transfer in native_transfers:
-                    legs.extend(legs_for_transfer(transfer, asset_id_for_transfer=native_asset_id))
+                    legs.extend(legs_for_transfer(transfer, asset_id_for_transfer=self._native_asset_id))
 
                 for transfer in cast(list, tx["erc20_transfers"]):
-                    legs.extend(legs_for_transfer(transfer, asset_id_for_transfer=erc20_asset_id))
+                    legs.extend(legs_for_transfer(transfer, asset_id_for_transfer=self._token_asset_id))
         except MoralisValueParseError as exc:
             raise MoralisEventParseError(
                 f"Failed to parse Moralis event numeric field for tx={tx_hash} location={location.value}: {exc}"

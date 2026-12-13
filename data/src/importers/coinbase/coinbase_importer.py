@@ -136,21 +136,23 @@ class CoinbaseImporter:
 
     def load_events(self) -> list[LedgerEvent]:
         history = self.service.get_history(self.sync_mode)
-        self._asset_ids = {
-            code: self._catalog.resolve(Location.COINBASE, _ASSET_ALIASES.get(code, code))
-            for code in {
-                money.currency
-                for transaction in history.transactions
-                for money in (
-                    transaction.amount,
-                    transaction.native_amount,
-                    transaction.buy.total if transaction.buy else None,
-                    transaction.sell.total if transaction.sell else None,
-                    transaction.network.transaction_fee if transaction.network else None,
-                )
-                if money is not None
-            }
-        }
+        self._asset_ids = {}
+        for code in {
+            money.currency
+            for transaction in history.transactions
+            for money in (
+                transaction.amount,
+                transaction.native_amount,
+                transaction.buy.total if transaction.buy else None,
+                transaction.sell.total if transaction.sell else None,
+                transaction.network.transaction_fee if transaction.network else None,
+            )
+            if money is not None
+        }:
+            common_code = _ASSET_ALIASES.get(code.upper(), code.upper())
+            self._asset_ids[code] = self._catalog.resolve(
+                location=Location.COINBASE, external_id=common_code, symbol=common_code, is_spam=False
+            )
         transactions_by_type: dict[str, list[CoinbaseTransaction]] = defaultdict(list)
         deferred_rows = 0
 

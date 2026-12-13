@@ -13,6 +13,7 @@ from clients.moralis import MoralisClient
 from clients.open_exchange_rates import OpenExchangeRatesClient
 from config import (
     ARTIFACTS_DIR,
+    ASSET_MIGRATION_GROUPS_PATH,
     DB_PATH,
     PRICE_CACHE_DB_PATH,
     TRANSACTIONS_CACHE_DB_PATH,
@@ -22,6 +23,7 @@ from config import (
 )
 from corrections.ingestion import apply_ingestion_corrections
 from db.acquisition_disposal import AcquisitionDisposalProjectionRepository
+from db.asset_catalog.migration_groups import migration_group_seeds
 from db.asset_catalog.repository import AssetCatalogRepository
 from db.asset_catalog.seed import ASSET_SEEDS
 from db.base import Base
@@ -181,6 +183,7 @@ def _import_and_persist_raw_events(
             MoralisCacheRepository(tx_cache_session),
         ),
         account_registry=account_registry,
+        catalog=catalog,
         correction_repository=correction_repository,
     )
     # TEMP(paid-apis-off): Moralis is paid; read transactions_cache.db only
@@ -194,7 +197,11 @@ def _import_and_persist_raw_events(
     # TEMP(asset-catalog): these importers do not resolve assets through the catalog yet
     stakewise_events: list[LedgerEvent] = []
     lido_events: list[LedgerEvent] = []
-    moralis_events: list[LedgerEvent] = []
+
+    logger.info("Importing Moralis events")
+    moralis_started = perf_counter()
+    moralis_events = moralis_importer.load_events()
+    logger.info("Imported %d Moralis events in %.2fs", len(moralis_events), perf_counter() - moralis_started)
 
     logger.info("Importing Coinbase events")
     coinbase_started = perf_counter()
@@ -304,6 +311,8 @@ def run(
     correction_repository = LedgerCorrectionRepository(various_persistent_session)
     catalog = AssetCatalogRepository(various_persistent_session)
     catalog.seed(ASSET_SEEDS)
+    # TEMP(asset-catalog): migration-only groups, see db.asset_catalog.migration_groups.
+    catalog.seed(migration_group_seeds(catalog, ASSET_MIGRATION_GROUPS_PATH))
     price_override_repository = PriceOverrideRepository(various_persistent_session)
 
     run_started_at = datetime.now(UTC)
