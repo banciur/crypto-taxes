@@ -78,4 +78,15 @@ DAI = _seed(
     ],
 )
 
-ASSET_SEEDS = (EUR, USD, ETH, WETH, USDC, USDT, DAI)
+STETH = _seed(
+    "f94df3d4-fffd-4368-af1a-50e557649f16",
+    "stETH",
+    [(Location.ETHEREUM, "0xae7ab96520de3a18e5e111b5eaab095312d7fe84")],
+)
+RETH2 = _seed(
+    "9bf59e2a-18a8-4526-b7a5-46decc9b50fa",
+    "rETH2",
+    [(Location.ETHEREUM, "0x20bc832ca081b91433ff6c17f85701b6e92486c5")],
+)
+
+ASSET_SEEDS = (EUR, USD, ETH, WETH, USDC, USDT, DAI, STETH, RETH2)

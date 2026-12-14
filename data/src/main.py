@@ -194,9 +194,8 @@ def _import_and_persist_raw_events(
     kraken_events = kraken_importer.load_events()
     logger.info("Imported %d Kraken events in %.2fs", len(kraken_events), perf_counter() - kraken_started)
 
-    # TEMP(asset-catalog): these importers do not resolve assets through the catalog yet
-    stakewise_events: list[LedgerEvent] = []
-    lido_events: list[LedgerEvent] = []
+    stakewise_events = load_stakewise_events(wallet_address=settings.staking_rewards_wallet_address)
+    lido_events = load_lido_events(wallet_address=settings.staking_rewards_wallet_address)
 
     logger.info("Importing Moralis events")
     moralis_started = perf_counter()
