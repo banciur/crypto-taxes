@@ -13,8 +13,11 @@ SRC_DIR = PROJECT_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from in_memory_catalog import in_memory_catalog
+
+from db.asset_catalog.repository import AssetCatalogRepository
 from domain.ledger import LedgerEvent
-from importers.kraken import KrakenImporter, KrakenLedgerEntry
+from importers.kraken.kraken_importer import KrakenImporter, KrakenLedgerEntry
 
 
 def _load_rows(csv_path: Path, start_row: int, end_row: int) -> list[tuple[int, KrakenLedgerEntry]]:
@@ -30,7 +33,7 @@ def _load_rows(csv_path: Path, start_row: int, end_row: int) -> list[tuple[int, 
     return selected
 
 
-def _format_event(event: LedgerEvent, refid: str, row_numbers: list[int]) -> str:
+def _format_event(event: LedgerEvent, refid: str, row_numbers: list[int], catalog: AssetCatalogRepository) -> str:
     rows = ", ".join(str(number) for number in row_numbers) or "n/a"
     header = [
         f"refid={refid}",
@@ -40,8 +43,10 @@ def _format_event(event: LedgerEvent, refid: str, row_numbers: list[int]) -> str
     ]
     lines = [" | ".join(header)]
     for leg in event.legs:
+        asset = catalog.get(leg.asset_id)
+        assert asset is not None
         lines.append(
-            f"    asset={leg.asset_id:<8} qty={leg.quantity} account={leg.account_chain_id}",
+            f"    asset={asset.symbol:<8} qty={leg.quantity} account={leg.account_chain_id}",
         )
     return "\n".join(lines)
 
@@ -57,16 +62,18 @@ def run(csv_path: Path, start_row: int, end_row: int) -> None:
         print(f"No ledger rows found in range {start_row}-{end_row}.")
         return
 
-    importer = KrakenImporter(str(csv_path))
+    catalog = in_memory_catalog()
+    importer = KrakenImporter(str(csv_path), catalog)
 
     entries = [entry for _, entry in rows]
+    importer._resolve_assets(entries)
     row_numbers_by_txid = {entry.txid: row_number for row_number, entry in rows}
-    preprocessed = importer._preprocess_entries(entries)  # type: ignore[attr-defined]
+    preprocessed = importer._preprocess_entries(entries)
     if not preprocessed:
         print("Selected rows did not yield any entries after preprocessing.")
         return
 
-    groups = importer._group_by_refid(preprocessed)  # type: ignore[attr-defined]
+    groups = importer._group_by_refid(preprocessed)
     ordered = sorted(groups.items(), key=lambda pair: min(entry.time for entry in pair[1]))
 
     produced_events = 0
@@ -83,7 +90,7 @@ def run(csv_path: Path, start_row: int, end_row: int) -> None:
             row_number for entry in group_entries if (row_number := row_numbers_by_txid.get(entry.txid)) is not None
         )
         try:
-            event = importer._build_event(group_entries)  # type: ignore[attr-defined]
+            event = importer._build_event(group_entries)
         except Exception as exc:  # noqa: BLE001
             failed_groups += 1
             print(f"[refid={refid}] ERROR: {type(exc).__name__}: {exc}")
@@ -94,7 +101,7 @@ def run(csv_path: Path, start_row: int, end_row: int) -> None:
             continue
         produced_events += 1
         print()
-        print(_format_event(event, refid, [number for number in group_row_numbers if number is not None]))
+        print(_format_event(event, refid, [number for number in group_row_numbers if number is not None], catalog))
 
     print()
     print(

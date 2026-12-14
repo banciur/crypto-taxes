@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from domain.ledger import Location
+from db.asset_catalog.repository import AssetCatalogRepository
+from db.asset_catalog.seed import DAI, ETH, EUR, USDC
+from domain.ledger import AssetId, Location
 from importers.kraken.kraken_importer import KrakenImporter, KrakenLedgerEntry
 
 FIELDNAMES = [
@@ -33,6 +35,12 @@ def write_csv(path: Path, rows: list[dict[str, str]]) -> None:
 
 def iso(ts: datetime) -> str:
     return ts.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _kraken_asset_id(catalog: AssetCatalogRepository, code: str) -> AssetId:
+    asset = catalog.find(Location.KRAKEN, code)
+    assert asset is not None
+    return asset.id
 
 
 _txid_counter = count(1)
@@ -98,7 +106,7 @@ def _preprocess_entry(
     )
 
 
-def test_importer_sets_origin_and_ingestion(tmp_path: Path) -> None:
+def test_importer_sets_origin_and_ingestion(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     refid = "REF-META-1"
     file = tmp_path / "origin.csv"
     write_csv(
@@ -114,14 +122,14 @@ def test_importer_sets_origin_and_ingestion(tmp_path: Path) -> None:
         ],
     )
 
-    event = KrakenImporter(str(file)).load_events()[0]
+    event = KrakenImporter(str(file), asset_catalog).load_events()[0]
 
     assert event.event_origin.location == Location.KRAKEN
     assert event.event_origin.external_id == refid
     assert event.ingestion == "kraken_ledger_csv"
 
 
-def test_deposit_fiat_becomes_deposit_event(tmp_path: Path) -> None:
+def test_deposit_fiat_becomes_deposit_event(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     amount = Decimal("100.5000")
     fee = Decimal("0.2500")
     file = tmp_path / "fiat_deposit.csv"
@@ -139,7 +147,7 @@ def test_deposit_fiat_becomes_deposit_event(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     events = importer.load_events()
 
     assert len(events) == 1
@@ -148,11 +156,11 @@ def test_deposit_fiat_becomes_deposit_event(tmp_path: Path) -> None:
 
     assert len(event.legs) == 1
     leg = event.legs[0]
-    assert leg.asset_id == "EUR"
+    assert leg.asset_id == EUR.asset.id
     assert leg.quantity == amount - fee
 
 
-def test_deposit_fiat_without_fee(tmp_path: Path) -> None:
+def test_deposit_fiat_without_fee(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     file = tmp_path / "fiat_deposit_no_fee.csv"
     write_csv(
         file,
@@ -166,7 +174,7 @@ def test_deposit_fiat_without_fee(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     event = importer.load_events()[0]
 
     assert len(event.legs) == 1
@@ -174,7 +182,7 @@ def test_deposit_fiat_without_fee(tmp_path: Path) -> None:
     assert leg.quantity == Decimal("500.0000")
 
 
-def test_deposit_crypto_becomes_transfer_event(tmp_path: Path) -> None:
+def test_deposit_crypto_becomes_transfer_event(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     file = tmp_path / "crypto_deposit.csv"
     write_csv(
         file,
@@ -189,7 +197,7 @@ def test_deposit_crypto_becomes_transfer_event(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     events = importer.load_events()
 
     assert len(events) == 1
@@ -198,11 +206,11 @@ def test_deposit_crypto_becomes_transfer_event(tmp_path: Path) -> None:
 
     assert len(event.legs) == 1
     leg = event.legs[0]
-    assert leg.asset_id == "ETH"
+    assert leg.asset_id == ETH.asset.id
     assert leg.quantity == Decimal("2.5")
 
 
-def test_deposit_crypto_with_fee(tmp_path: Path) -> None:
+def test_deposit_crypto_with_fee(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     amount = Decimal("0.25000000")
     fee = Decimal("0.00500000")
     file = tmp_path / "crypto_deposit_with_fee.csv"
@@ -219,7 +227,7 @@ def test_deposit_crypto_with_fee(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     event = importer.load_events()[0]
 
     assert len(event.legs) == 1
@@ -227,7 +235,7 @@ def test_deposit_crypto_with_fee(tmp_path: Path) -> None:
     assert leg.quantity == amount - fee
 
 
-def test_withdrawal_fiat_becomes_withdrawal_event(tmp_path: Path) -> None:
+def test_withdrawal_fiat_becomes_withdrawal_event(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     amount = Decimal("-250.0000")
     fee = Decimal("0.1000")
     file = tmp_path / "fiat_withdrawal.csv"
@@ -244,7 +252,7 @@ def test_withdrawal_fiat_becomes_withdrawal_event(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     events = importer.load_events()
 
     assert len(events) == 1
@@ -253,11 +261,11 @@ def test_withdrawal_fiat_becomes_withdrawal_event(tmp_path: Path) -> None:
 
     assert len(event.legs) == 1
     leg = event.legs[0]
-    assert leg.asset_id == "EUR"
+    assert leg.asset_id == EUR.asset.id
     assert leg.quantity == amount - fee
 
 
-def test_withdrawal_fiat_without_fee(tmp_path: Path) -> None:
+def test_withdrawal_fiat_without_fee(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     file = tmp_path / "fiat_withdrawal_no_fee.csv"
     write_csv(
         file,
@@ -271,7 +279,7 @@ def test_withdrawal_fiat_without_fee(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     event = importer.load_events()[0]
 
     assert len(event.legs) == 1
@@ -279,7 +287,7 @@ def test_withdrawal_fiat_without_fee(tmp_path: Path) -> None:
     assert leg.quantity == Decimal("-400.0000")
 
 
-def test_withdrawal_crypto_becomes_transfer_event(tmp_path: Path) -> None:
+def test_withdrawal_crypto_becomes_transfer_event(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     file = tmp_path / "crypto_withdrawal.csv"
     write_csv(
         file,
@@ -293,7 +301,7 @@ def test_withdrawal_crypto_becomes_transfer_event(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     events = importer.load_events()
 
     assert len(events) == 1
@@ -302,11 +310,11 @@ def test_withdrawal_crypto_becomes_transfer_event(tmp_path: Path) -> None:
 
     assert len(event.legs) == 1
     leg = event.legs[0]
-    assert leg.asset_id == "ETH"
+    assert leg.asset_id == ETH.asset.id
     assert leg.quantity == Decimal("-1.25")
 
 
-def test_withdrawal_crypto_with_fee(tmp_path: Path) -> None:
+def test_withdrawal_crypto_with_fee(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     amount = Decimal("-2.5000000000")
     fee = Decimal("0.0500000000")
     file = tmp_path / "crypto_withdrawal_with_fee.csv"
@@ -323,18 +331,18 @@ def test_withdrawal_crypto_with_fee(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     event = importer.load_events()[0]
 
     assert event.timestamp == DEFAULT_TS.replace(tzinfo=UTC)
 
     assert len(event.legs) == 1
     leg = event.legs[0]
-    assert leg.asset_id == "BTC"
+    assert leg.asset_id == _kraken_asset_id(asset_catalog, "BTC")
     assert leg.quantity == amount - fee
 
 
-def test_trade_event_with_fee(tmp_path: Path) -> None:
+def test_trade_event_with_fee(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     buy_amount = Decimal("1215.0000")
     buy_fee = Decimal("1.9440")
     file = tmp_path / "trade.csv"
@@ -363,7 +371,7 @@ def test_trade_event_with_fee(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     events = importer.load_events()
 
     assert len(events) == 1
@@ -374,13 +382,13 @@ def test_trade_event_with_fee(tmp_path: Path) -> None:
     sell_leg = next(leg for leg in event.legs if leg.quantity < 0)
     buy_leg = next(leg for leg in event.legs if leg.quantity > 0)
 
-    assert sell_leg.asset_id == "ETH"
+    assert sell_leg.asset_id == ETH.asset.id
     assert sell_leg.quantity == Decimal("-0.45")
-    assert buy_leg.asset_id == "EUR"
+    assert buy_leg.asset_id == EUR.asset.id
     assert buy_leg.quantity == buy_amount - buy_fee
 
 
-def test_spend_receive_trade(tmp_path: Path) -> None:
+def test_spend_receive_trade(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     amount_eur = Decimal("-172.2600")
     fee = Decimal("2.5900")
     file = tmp_path / "spend_receive_trade.csv"
@@ -407,19 +415,19 @@ def test_spend_receive_trade(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     event = importer.load_events()[0]
 
     assert event.timestamp == DEFAULT_TS.replace(tzinfo=UTC)
 
-    sell_leg = next(leg for leg in event.legs if leg.asset_id == "EUR")
-    buy_leg = next(leg for leg in event.legs if leg.asset_id == "DAI")
+    sell_leg = next(leg for leg in event.legs if leg.asset_id == EUR.asset.id)
+    buy_leg = next(leg for leg in event.legs if leg.asset_id == DAI.asset.id)
 
     assert sell_leg.quantity == amount_eur - fee
     assert buy_leg.quantity == Decimal(200)
 
 
-def test_staking_reward_with_fee(tmp_path: Path) -> None:
+def test_staking_reward_with_fee(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     amount = Decimal("0.0017569136")
     fee = Decimal("0.0003513827")
     file = tmp_path / "staking.csv"
@@ -436,7 +444,7 @@ def test_staking_reward_with_fee(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     events = importer.load_events()
 
     assert len(events) == 1
@@ -446,11 +454,11 @@ def test_staking_reward_with_fee(tmp_path: Path) -> None:
     assert len(event.legs) == 1
     reward_leg = event.legs[0]
 
-    assert reward_leg.asset_id == "ETH"
+    assert reward_leg.asset_id == ETH.asset.id
     assert reward_leg.quantity == amount - fee
 
 
-def test_asset_aliases_are_applied(tmp_path: Path) -> None:
+def test_asset_codes_resolve_through_catalog(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     file = tmp_path / "alias.csv"
     write_csv(
         file,
@@ -464,13 +472,23 @@ def test_asset_aliases_are_applied(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     event = importer.load_events()[0]
 
-    assert event.legs[0].asset_id == "DOT"
+    assert event.legs[0].asset_id == _kraken_asset_id(asset_catalog, "DOT")
 
 
-def test_earn_reward_event(tmp_path: Path) -> None:
+def test_lowercase_asset_code_resolves_through_alias(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
+    file = tmp_path / "lowercase.csv"
+    write_csv(file, [ledger_row(ts=DEFAULT_TS, tx_type="deposit", asset="eth2.s", amount="1.0000")])
+
+    importer = KrakenImporter(str(file), asset_catalog)
+    event = importer.load_events()[0]
+
+    assert event.legs[0].asset_id == ETH.asset.id
+
+
+def test_earn_reward_event(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     file = tmp_path / "earn_reward.csv"
     write_csv(
         file,
@@ -486,14 +504,14 @@ def test_earn_reward_event(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     event = importer.load_events()[0]
 
-    assert event.legs[0].asset_id == "USDC"
+    assert event.legs[0].asset_id == USDC.asset.id
     assert event.legs[0].quantity == Decimal("1.21127078")
 
 
-def test_explicit_refid_skip(tmp_path: Path) -> None:
+def test_explicit_refid_skip(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     ts1 = datetime(2024, 4, 17, 20, 36, 43)
     ts2 = datetime(2024, 9, 10, 13, 48, 39)
     file = tmp_path / "skip_refid.csv"
@@ -542,13 +560,13 @@ def test_explicit_refid_skip(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     events = importer.load_events()
 
     assert events == []
 
 
-def test_spot_from_futures_event(tmp_path: Path) -> None:
+def test_spot_from_futures_event(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     file = tmp_path / "spot_from_futures.csv"
     write_csv(
         file,
@@ -563,16 +581,16 @@ def test_spot_from_futures_event(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
     event = importer.load_events()[0]
 
     assert event.timestamp == DEFAULT_TS.replace(tzinfo=UTC)
     assert len(event.legs) == 1
-    assert event.legs[0].asset_id == "STRK"
+    assert event.legs[0].asset_id == _kraken_asset_id(asset_catalog, "STRK")
     assert event.legs[0].quantity == Decimal("125.80924")
 
 
-def test_spot_from_futures_event_with_fee_raises(tmp_path: Path) -> None:
+def test_spot_from_futures_event_with_fee_raises(tmp_path: Path, asset_catalog: AssetCatalogRepository) -> None:
     fee = Decimal("0.0025")
     file = tmp_path / "spot_from_futures_with_fee.csv"
     write_csv(
@@ -589,14 +607,14 @@ def test_spot_from_futures_event_with_fee_raises(tmp_path: Path) -> None:
         ],
     )
 
-    importer = KrakenImporter(str(file))
+    importer = KrakenImporter(str(file), asset_catalog)
 
     with pytest.raises(ValueError):
         importer.load_events()
 
 
-def test_preprocess_skips_spot_to_staking_pairs() -> None:
-    importer = KrakenImporter("/tmp/dummy.csv")
+def test_preprocess_skips_spot_to_staking_pairs(asset_catalog: AssetCatalogRepository) -> None:
+    importer = KrakenImporter("/tmp/dummy.csv", asset_catalog)
     ts = datetime(2024, 1, 1, tzinfo=UTC)
     entries = [
         _preprocess_entry(
@@ -617,13 +635,14 @@ def test_preprocess_skips_spot_to_staking_pairs() -> None:
         ),
     ]
 
+    importer._resolve_assets(entries)
     filtered = importer._preprocess_entries(entries)
 
     assert filtered == []
 
 
-def test_preprocess_leaves_rows_outside_time_window() -> None:
-    importer = KrakenImporter("/tmp/dummy.csv")
+def test_preprocess_leaves_rows_outside_time_window(asset_catalog: AssetCatalogRepository) -> None:
+    importer = KrakenImporter("/tmp/dummy.csv", asset_catalog)
     ts = datetime(2024, 1, 1, tzinfo=UTC)
     entries = [
         _preprocess_entry(
@@ -644,6 +663,7 @@ def test_preprocess_leaves_rows_outside_time_window() -> None:
         ),
     ]
 
+    importer._resolve_assets(entries)
     filtered = importer._preprocess_entries(entries)
 
     assert len(filtered) == 2

@@ -5,12 +5,12 @@ from decimal import Decimal
 from pathlib import Path
 
 from accounts import account_chain_id_for
-from domain.ledger import AssetId, EventOrigin, LedgerEvent, LedgerLeg, Location, WalletAddress
+from db.asset_catalog import seed
+from domain.ledger import EventOrigin, LedgerEvent, LedgerLeg, Location, WalletAddress
 from utils.misc import decimal_from_atomic_value, ensure_utc_datetime
 
 LIDO_INGESTION_SOURCE = "lido_rewards_csv"
 LIDO_EVENT_NOTE = "staking - Lido"
-LIDO_ASSET_ID = AssetId("stETH")
 LIDO_ASSET_DECIMALS = 18
 
 
@@ -46,7 +46,7 @@ class LidoImporter:
                 note=LIDO_EVENT_NOTE,
                 legs=[
                     LedgerLeg(
-                        asset_id=LIDO_ASSET_ID,
+                        asset_id=seed.STETH.asset.id,
                         quantity=row.quantity,
                         account_chain_id=self._account_chain_id,
                     )

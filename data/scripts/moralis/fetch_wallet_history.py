@@ -16,7 +16,10 @@ if str(SRC_DIR) not in sys.path:
 
 from accounts import AccountRegistry
 from clients.moralis import MoralisClient
-from config import TRANSACTIONS_CACHE_DB_PATH, VARIOUS_PERSISTENT_DB_PATH, config
+from config import ASSET_MIGRATION_GROUPS_PATH, TRANSACTIONS_CACHE_DB_PATH, VARIOUS_PERSISTENT_DB_PATH, config
+from db.asset_catalog.migration_groups import migration_group_seeds
+from db.asset_catalog.repository import AssetCatalogRepository
+from db.asset_catalog.seed import ASSET_SEEDS
 from db.ledger_corrections import LedgerCorrectionRepository
 from db.session import init_db_session
 from db.tx_cache_common import init_transactions_cache_db
@@ -64,9 +67,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         MoralisClient(api_key=config().moralis_api_key),
         MoralisCacheRepository(cache_session),
     )
+    catalog = AssetCatalogRepository(various_persistent_session)
+    catalog.seed(ASSET_SEEDS)
+    # TEMP(asset-catalog): migration-only groups, see db.asset_catalog.migration_groups.
+    catalog.seed(migration_group_seeds(catalog, ASSET_MIGRATION_GROUPS_PATH))
     importer = MoralisImporter(
         service=service,
         account_registry=account_registry,
+        catalog=catalog,
         correction_repository=LedgerCorrectionRepository(various_persistent_session),
         sync_mode=args.sync_mode,
     )

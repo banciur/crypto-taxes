@@ -6,10 +6,16 @@ from decimal import Decimal
 from pathlib import Path
 
 from accounts import account_chain_id_for
+from db.asset_catalog import seed
 from domain.ledger import AssetId, EventOrigin, LedgerEvent, LedgerLeg, Location, WalletAddress
 
 STAKEWISE_INGESTION_SOURCE = "stakewise_rewards_csv"
 STAKEWISE_EVENT_NOTE = "staking - StakeWise"
+
+_REWARD_ASSETS = {
+    "rETH2": seed.RETH2.asset.id,
+    "ETH": seed.ETH.asset.id,
+}
 
 
 @dataclass(frozen=True)
@@ -41,11 +47,11 @@ def _extract_date_column(fieldnames: list[str]) -> str:
     return date_columns[0]
 
 
-def _parse_asset_id(column_name: str) -> AssetId:
-    prefix = "Reward ("
-    if not column_name.startswith(prefix) or not column_name.endswith(")"):
+def _parse_reward_code(column_name: str) -> str:
+    code = column_name[len("Reward (") : -1]
+    if not column_name.endswith(")") or code not in _REWARD_ASSETS:
         raise ValueError(f"Unsupported Stakewise reward column {column_name}")
-    return AssetId(column_name[len(prefix) : -1])
+    return code
 
 
 def _parse_timestamp(raw_value: str, *, date_column: str) -> datetime:
@@ -57,8 +63,8 @@ def _parse_timestamp(raw_value: str, *, date_column: str) -> datetime:
     raise ValueError(f"Unsupported Stakewise date column {date_column}")
 
 
-def _build_external_id(*, timestamp: datetime, asset_id: AssetId) -> str:
-    return f"reward:{timestamp.date().isoformat()}:{asset_id}"
+def _build_external_id(*, timestamp: datetime, code: str) -> str:
+    return f"reward:{timestamp.date().isoformat()}:{code}"
 
 
 class StakewiseImporter:
@@ -104,7 +110,7 @@ class StakewiseImporter:
             fieldnames = list(reader.fieldnames or [])
             reward_column = _extract_reward_column(fieldnames)
             date_column = _extract_date_column(fieldnames)
-            asset_id = _parse_asset_id(reward_column)
+            code = _parse_reward_code(reward_column)
 
             parsed_rows: list[_StakewiseRewardRow] = []
             for raw_row in reader:
@@ -112,9 +118,9 @@ class StakewiseImporter:
                 parsed_rows.append(
                     _StakewiseRewardRow(
                         timestamp=timestamp,
-                        asset_id=asset_id,
+                        asset_id=_REWARD_ASSETS[code],
                         quantity=Decimal(raw_row[reward_column]),
-                        external_id=_build_external_id(timestamp=timestamp, asset_id=asset_id),
+                        external_id=_build_external_id(timestamp=timestamp, code=code),
                     )
                 )
             rows = tuple(parsed_rows)

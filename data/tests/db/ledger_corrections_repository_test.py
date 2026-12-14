@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from accounts import KRAKEN_ACCOUNT_ID
 from db.ledger_corrections import (
-    LedgerCorrectionAutoSuppressionOrm,
     LedgerCorrectionLegOrm,
     LedgerCorrectionOrm,
     LedgerCorrectionRepository,
@@ -62,7 +61,7 @@ def test_create_and_list_orders_by_timestamp_desc(repo: LedgerCorrectionReposito
     assert [correction.id for correction in listed] == [later.id, earlier.id]
 
 
-def test_delete_source_backed_hard_deletes_and_keeps_auto_suppression(
+def test_delete_source_backed_hard_deletes(
     various_persistent_session: Session,
     repo: LedgerCorrectionRepository,
 ) -> None:
@@ -70,19 +69,11 @@ def test_delete_source_backed_hard_deletes_and_keeps_auto_suppression(
     repo.delete(correction.id)
 
     assert repo.list() == []
-    source = next(iter(correction.sources))
-    assert repo.has_active_source(source) is False
-    assert repo.is_auto_suppressed(source) is True
-
     assert various_persistent_session.get(LedgerCorrectionOrm, correction.id) is None
     assert various_persistent_session.execute(select(LedgerCorrectionSourceOrm)).scalars().all() == []
-    suppression_rows = various_persistent_session.execute(select(LedgerCorrectionAutoSuppressionOrm)).scalars().all()
-    assert len(suppression_rows) == 1
-    assert suppression_rows[0].origin_location == source.location.value
-    assert suppression_rows[0].origin_external_id == source.external_id
 
 
-def test_delete_source_less_hard_deletes_without_auto_suppression(
+def test_delete_source_less_hard_deletes(
     various_persistent_session: Session,
     repo: LedgerCorrectionRepository,
 ) -> None:
@@ -93,11 +84,9 @@ def test_delete_source_less_hard_deletes_without_auto_suppression(
     assert various_persistent_session.get(LedgerCorrectionOrm, correction.id) is None
     assert various_persistent_session.execute(select(LedgerCorrectionLegOrm)).scalars().all() == []
     assert various_persistent_session.execute(select(LedgerCorrectionSourceOrm)).scalars().all() == []
-    assert various_persistent_session.execute(select(LedgerCorrectionAutoSuppressionOrm)).scalars().all() == []
 
 
-def test_manual_create_reuses_source_after_delete_despite_auto_suppression(
-    various_persistent_session: Session,
+def test_create_reuses_source_after_delete(
     repo: LedgerCorrectionRepository,
 ) -> None:
     first = repo.create(_replacement(datetime(2024, 2, 3, 10, 30, tzinfo=UTC), "0xshared"))
@@ -106,9 +95,7 @@ def test_manual_create_reuses_source_after_delete_despite_auto_suppression(
     repo.delete(first.id)
     recreated = repo.create(second)
 
-    assert next(iter(recreated.sources)).external_id == "0xshared"
-    suppression_rows = various_persistent_session.execute(select(LedgerCorrectionAutoSuppressionOrm)).scalars().all()
-    assert len(suppression_rows) == 1
+    assert recreated.sources == second.sources
 
 
 def test_create_rejects_duplicate_active_source(repo: LedgerCorrectionRepository) -> None:

@@ -13,6 +13,7 @@ from clients.moralis import MoralisClient
 from clients.open_exchange_rates import OpenExchangeRatesClient
 from config import (
     ARTIFACTS_DIR,
+    ASSET_MIGRATION_GROUPS_PATH,
     DB_PATH,
     PRICE_CACHE_DB_PATH,
     TRANSACTIONS_CACHE_DB_PATH,
@@ -22,6 +23,9 @@ from config import (
 )
 from corrections.ingestion import apply_ingestion_corrections
 from db.acquisition_disposal import AcquisitionDisposalProjectionRepository
+from db.asset_catalog.migration_groups import migration_group_seeds
+from db.asset_catalog.repository import AssetCatalogRepository
+from db.asset_catalog.seed import ASSET_SEEDS
 from db.base import Base
 from db.ledger_corrections import LedgerCorrectionRepository
 from db.ledger_events import CorrectedLedgerEventRepository, LedgerEventRepository
@@ -156,8 +160,9 @@ def _import_and_persist_raw_events(
     settings: AppSettings,
     event_repository: LedgerEventRepository,
     correction_repository: LedgerCorrectionRepository,
+    catalog: AssetCatalogRepository,
 ) -> list[LedgerEvent]:
-    kraken_importer = KrakenImporter(str(csv_path))
+    kraken_importer = KrakenImporter(str(csv_path), catalog)
 
     tx_cache_session = init_transactions_cache_db(db_path=TRANSACTIONS_CACHE_DB_PATH)
     coinbase_service = CoinbaseService(
@@ -169,7 +174,7 @@ def _import_and_persist_raw_events(
     )
     # TEMP(paid-apis-off): no new transactions so prices stay cache-only
     coinbase_service._ensure_history_synced = lambda *_: None  # type: ignore[method-assign]
-    coinbase_importer = CoinbaseImporter(service=coinbase_service)
+    coinbase_importer = CoinbaseImporter(service=coinbase_service, catalog=catalog)
 
     account_registry = AccountRegistry.from_path()
     moralis_importer = MoralisImporter(
@@ -178,6 +183,7 @@ def _import_and_persist_raw_events(
             MoralisCacheRepository(tx_cache_session),
         ),
         account_registry=account_registry,
+        catalog=catalog,
         correction_repository=correction_repository,
     )
     # TEMP(paid-apis-off): Moralis is paid; read transactions_cache.db only
@@ -302,6 +308,10 @@ def run(
     acquisition_disposal_projection_repository = AcquisitionDisposalProjectionRepository(events_session)
     system_state_repository = SystemStateRepository(events_session)
     correction_repository = LedgerCorrectionRepository(various_persistent_session)
+    catalog = AssetCatalogRepository(various_persistent_session)
+    catalog.seed(ASSET_SEEDS)
+    # TEMP(asset-catalog): migration-only groups, see db.asset_catalog.migration_groups.
+    catalog.seed(migration_group_seeds(catalog, ASSET_MIGRATION_GROUPS_PATH))
     price_override_repository = PriceOverrideRepository(various_persistent_session)
 
     run_started_at = datetime.now(UTC)
@@ -314,8 +324,12 @@ def run(
             settings=settings,
             event_repository=event_repository,
             correction_repository=correction_repository,
+            catalog=catalog,
         ),
     )
+    # TEMP(asset-catalog): later stages do not use catalog asset ids yet
+    logger.info("Stopping after raw import: %d events", len(events))
+    return
     corrections = correction_repository.list()
     logger.info("Loaded %d active ledger corrections", len(corrections))
     corrected_events = _run_system_state_stage(

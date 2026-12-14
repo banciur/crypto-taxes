@@ -4,6 +4,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from accounts import account_chain_id_for
+from db.asset_catalog import seed
 from domain.ledger import Location, WalletAddress
 from importers.lido.lido_importer import LidoImporter
 
@@ -131,6 +132,6 @@ def test_importer_uses_change_wei_for_steth_quantity_and_sets_note(tmp_path: Pat
     assert event.note == "staking - Lido"
     assert len(event.legs) == 1
     leg = event.legs[0]
-    assert leg.asset_id == "stETH"
+    assert leg.asset_id == seed.STETH.asset.id
     assert leg.quantity == expected_quantity
     assert leg.account_chain_id == account_chain_id

@@ -4,6 +4,9 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from accounts import COINBASE_ACCOUNT_ID
+from db.asset_catalog.repository import AssetCatalogRepository
+from db.asset_catalog.seed import ETH, EUR, USDC
+from domain.ledger import Location
 from importers.coinbase.coinbase_importer import CoinbaseImporter
 from services.coinbase import CoinbaseAccountHistory
 from services.moralis import SyncMode
@@ -108,7 +111,7 @@ def history(*transactions: dict[str, object]) -> CoinbaseAccountHistory:
     )
 
 
-def test_trade_group_builds_two_leg_event() -> None:
+def test_trade_group_builds_two_leg_event(asset_catalog: AssetCatalogRepository) -> None:
     trade_id = "trade-1"
     outgoing_amount = Decimal("-10.178388")
     incoming_amount = Decimal("0.00362163")
@@ -141,19 +144,19 @@ def test_trade_group_builds_two_leg_event() -> None:
 
     service = _StubCoinbaseService(history(trade_out, trade_in))
 
-    events = CoinbaseImporter(service=service).load_events()
+    events = CoinbaseImporter(service=service, catalog=asset_catalog).load_events()
 
     assert len(events) == 1
     event = events[0]
     assert event.event_origin.external_id == trade_id
     assert event.event_origin.location == "COINBASE"
     assert {leg.asset_id: leg.quantity for leg in event.legs} == {
-        "USDC": outgoing_amount,
-        "ETH": incoming_amount,
+        USDC.asset.id: outgoing_amount,
+        ETH.asset.id: incoming_amount,
     }
 
 
-def test_singleton_buy_synthesizes_quote_leg() -> None:
+def test_singleton_buy_synthesizes_quote_leg(asset_catalog: AssetCatalogRepository) -> None:
     buy_id = "buy-1"
     acquired_amount = Decimal("0.00228939")
     total_eur = Decimal("10.00")
@@ -176,18 +179,41 @@ def test_singleton_buy_synthesizes_quote_leg() -> None:
 
     service = _StubCoinbaseService(history(buy_row))
 
-    events = CoinbaseImporter(service=service).load_events()
+    events = CoinbaseImporter(service=service, catalog=asset_catalog).load_events()
 
     assert len(events) == 1
     event = events[0]
     assert event.event_origin.external_id == buy_id
     assert {leg.asset_id: leg.quantity for leg in event.legs} == {
-        "ETH": acquired_amount,
-        "EUR": -total_eur,
+        ETH.asset.id: acquired_amount,
+        EUR.asset.id: -total_eur,
     }
 
 
-def test_outgoing_send_adds_fee_leg() -> None:
+def test_lowercase_currency_resolves_through_alias(asset_catalog: AssetCatalogRepository) -> None:
+    buy_id = "buy-1"
+    acquired_amount = Decimal("0.5")
+    total_eur = Decimal("10.00")
+    buy_row = transaction(
+        tx_id="buy-row",
+        tx_type="buy",
+        account_id="eth-wallet",
+        amount=acquired_amount,
+        currency="eth2",
+        created_at="2025-10-05T07:59:21Z",
+        native_amount=total_eur,
+        buy={"id": buy_id, "total": money(total_eur, "eur")},
+    )
+
+    events = CoinbaseImporter(service=_StubCoinbaseService(history(buy_row)), catalog=asset_catalog).load_events()
+
+    assert {leg.asset_id: leg.quantity for leg in events[0].legs} == {
+        ETH.asset.id: acquired_amount,
+        EUR.asset.id: -total_eur,
+    }
+
+
+def test_outgoing_send_adds_fee_leg(asset_catalog: AssetCatalogRepository) -> None:
     sent_amount = Decimal("-0.54099118")
     fee_amount = Decimal("0.00203700")
     send_row = transaction(
@@ -208,21 +234,21 @@ def test_outgoing_send_adds_fee_leg() -> None:
 
     service = _StubCoinbaseService(history(send_row))
 
-    events = CoinbaseImporter(service=service).load_events()
+    events = CoinbaseImporter(service=service, catalog=asset_catalog).load_events()
 
     assert len(events) == 1
     event = events[0]
     non_fee_leg = next(leg for leg in event.legs if leg.is_fee is False)
     fee_leg = next(leg for leg in event.legs if leg.is_fee is True)
-    assert non_fee_leg.asset_id == "ETH"
+    assert non_fee_leg.asset_id == ETH.asset.id
     assert non_fee_leg.quantity == sent_amount + fee_amount
     assert non_fee_leg.account_chain_id == COINBASE_ACCOUNT_ID
-    assert fee_leg.asset_id == "ETH"
+    assert fee_leg.asset_id == ETH.asset.id
     assert fee_leg.quantity == -fee_amount
     assert fee_leg.account_chain_id == COINBASE_ACCOUNT_ID
 
 
-def test_outgoing_send_with_zero_fee_keeps_raw_amount() -> None:
+def test_outgoing_send_with_zero_fee_keeps_raw_amount(asset_catalog: AssetCatalogRepository) -> None:
     sent_amount = Decimal("-50.001020")
     send_row = transaction(
         tx_id="gasless-send-row",
@@ -242,18 +268,18 @@ def test_outgoing_send_with_zero_fee_keeps_raw_amount() -> None:
 
     service = _StubCoinbaseService(history(send_row))
 
-    events = CoinbaseImporter(service=service).load_events()
+    events = CoinbaseImporter(service=service, catalog=asset_catalog).load_events()
 
     assert len(events) == 1
     event = events[0]
     assert len(event.legs) == 1
-    assert event.legs[0].asset_id == "USDC"
+    assert event.legs[0].asset_id == USDC.asset.id
     assert event.legs[0].quantity == sent_amount
     assert event.legs[0].account_chain_id == COINBASE_ACCOUNT_ID
     assert event.legs[0].is_fee is False
 
 
-def test_staking_transfer_pair_is_skipped_after_eth2_aliasing() -> None:
+def test_staking_transfer_pair_of_eth_and_eth2_is_skipped(asset_catalog: AssetCatalogRepository) -> None:
     transfer_amount = Decimal("0.00155742")
     outgoing = transaction(
         tx_id="staking-out",
@@ -276,12 +302,12 @@ def test_staking_transfer_pair_is_skipped_after_eth2_aliasing() -> None:
 
     service = _StubCoinbaseService(history(outgoing, incoming))
 
-    events = CoinbaseImporter(service=service).load_events()
+    events = CoinbaseImporter(service=service, catalog=asset_catalog).load_events()
 
     assert events == []
 
 
-def test_fiat_deposit_exchange_pass_through_pair_is_skipped() -> None:
+def test_fiat_deposit_exchange_pass_through_pair_is_skipped(asset_catalog: AssetCatalogRepository) -> None:
     paired_amount = Decimal(700)
     standalone_amount = Decimal(950)
     paired_deposit = transaction(
@@ -314,17 +340,17 @@ def test_fiat_deposit_exchange_pass_through_pair_is_skipped() -> None:
 
     service = _StubCoinbaseService(history(paired_deposit, paired_exchange, standalone_deposit))
 
-    events = CoinbaseImporter(service=service).load_events()
+    events = CoinbaseImporter(service=service, catalog=asset_catalog).load_events()
 
     assert len(events) == 1
     event = events[0]
     assert event.event_origin.external_id == "fiat-standalone"
     assert len(event.legs) == 1
-    assert event.legs[0].asset_id == "EUR"
+    assert event.legs[0].asset_id == EUR.asset.id
     assert event.legs[0].quantity == standalone_amount
 
 
-def test_wrap_asset_pair_builds_swap_event() -> None:
+def test_wrap_asset_pair_builds_swap_event(asset_catalog: AssetCatalogRepository) -> None:
     wrapped_amount = Decimal("0.003312601555511600")
     source_amount = Decimal("-0.003622060000000000")
     wrapped_row = transaction(
@@ -348,18 +374,20 @@ def test_wrap_asset_pair_builds_swap_event() -> None:
 
     service = _StubCoinbaseService(history(wrapped_row, source_row))
 
-    events = CoinbaseImporter(service=service).load_events()
+    events = CoinbaseImporter(service=service, catalog=asset_catalog).load_events()
 
+    cbeth = asset_catalog.find(Location.COINBASE, "CBETH")
+    assert cbeth is not None
     assert len(events) == 1
     event = events[0]
     assert event.event_origin.external_id == "wrap_asset:wrap-in,wrap-out"
     assert {leg.asset_id: leg.quantity for leg in event.legs} == {
-        "ETH": source_amount,
-        "CBETH": wrapped_amount,
+        ETH.asset.id: source_amount,
+        cbeth.id: wrapped_amount,
     }
 
 
-def test_eth_to_eth2_trade_group_is_skipped_after_aliasing() -> None:
+def test_eth_to_eth2_trade_group_is_skipped(asset_catalog: AssetCatalogRepository) -> None:
     trade_amount = Decimal("0.04068031")
     trade_id = "eth-migration"
     trade_payload = {"id": trade_id, "payment_method_name": "ETH Wallet"}
@@ -386,12 +414,12 @@ def test_eth_to_eth2_trade_group_is_skipped_after_aliasing() -> None:
 
     service = _StubCoinbaseService(history(outgoing, incoming))
 
-    events = CoinbaseImporter(service=service).load_events()
+    events = CoinbaseImporter(service=service, catalog=asset_catalog).load_events()
 
     assert events == []
 
 
-def test_pro_boundary_rows_are_deferred() -> None:
+def test_pro_boundary_rows_are_deferred(asset_catalog: AssetCatalogRepository) -> None:
     pro_row = transaction(
         tx_id="pro-in",
         tx_type="pro_withdrawal",
@@ -404,12 +432,12 @@ def test_pro_boundary_rows_are_deferred() -> None:
 
     service = _StubCoinbaseService(history(pro_row))
 
-    events = CoinbaseImporter(service=service).load_events()
+    events = CoinbaseImporter(service=service, catalog=asset_catalog).load_events()
 
     assert events == []
 
 
-def test_history_timestamps_are_normalized_to_utc() -> None:
+def test_history_timestamps_are_normalized_to_utc(asset_catalog: AssetCatalogRepository) -> None:
     tx_id = "interest-row"
     interest_amount = Decimal("6.545894")
     interest_row = transaction(
@@ -424,7 +452,7 @@ def test_history_timestamps_are_normalized_to_utc() -> None:
 
     service = _StubCoinbaseService(history(interest_row))
 
-    events = CoinbaseImporter(service=service).load_events()
+    events = CoinbaseImporter(service=service, catalog=asset_catalog).load_events()
 
     assert len(events) == 1
     assert events[0].timestamp == datetime(2024, 12, 4, 18, 2, 34, tzinfo=UTC)

@@ -1,5 +1,10 @@
 TODO: TypeScript 7 is blocked: pnpm lint crashes because typescript-eslint (through eslint-config-next) does not support TS 7 yet (typescript-eslint#10940), so ui stays on TS 6. Dependabot keeps trying the 6 -> 7 major bump and its PR would fail lint; either ignore typescript semver-major in .github/dependabot.yml or close the PR, and upgrade once eslint-config-next supports TS 7.
-TODO: Potential problem Coinbase / Moralis on Coinbase it's CBETH, on Moralis it's cbETH. Proper solution would be this token registry, but for now maybe we can live with lowercasing all token names.
+TODO: Proper token registry
+TODO: Price asset-id normalization (upper-casing) happens three times on the same call path:
+  PriceService.rate uppercases base/quote, PriceResolver.fetch_record uppercases them again, and
+  each client's fetch_record uppercases once more (e.g. CoinMarketCapClient, OpenExchangeRatesClient).
+  Every layer defends itself instead of trusting the caller. Pick one owner (the PriceService entry
+  point is the natural one) and let the resolver + clients assume already-normalized AssetIds.
 TODO: Find Moralis alternative
 
 First stage: compute German taxes
@@ -8,11 +13,6 @@ Review the order of todos
 -----------------
 TODO: Code that adjust prices by tier is not clear to me. Vibed it quickly.
 TODO: Maybe need to redo opening balances and have a separate entity for that. I think there will be a problem with prices for price service.
-TODO: Price asset-id normalization (upper-casing) happens three times on the same call path:
-  PriceService.rate uppercases base/quote, PriceResolver.fetch_record uppercases them again, and
-  each client's fetch_record uppercases once more (e.g. CoinMarketCapClient, OpenExchangeRatesClient).
-  Every layer defends itself instead of trusting the caller. Pick one owner (the PriceService entry
-  point is the natural one) and let the resolver + clients assume already-normalized AssetIds.
 TODO: Handle Polygon situation. Was moving founds there through kraken(visible) and Coinbase and Coinbase PRO. As coinbase pro is not handled I'm missing data. Use manual flow find those tx in koinly. Add as manual transaction deposi EUR, buy USDC (use real price) and transform to second wallet
 TODO: An override on EUR (or another valuation anchor) is accepted and wins over the base==quote rate, silently skewing anchor totals; reject anchor overrides and hide the Set price button on those legs.
 TODO: EventOrigin<->(origin_location, origin_external_id) column conversion is hand-rolled in four db modules (ledger_events, ledger_corrections, acquisition_disposal, price_overrides); extract a shared mixin/helper in db/.
@@ -27,12 +27,12 @@ TODO: Possible name cleaning. There are accounts with its endpoint and there is 
 TODO: Need automation to rerun computation (src/main.py) through the UI see if https://fastapi.tiangolo.com/tutorial/background-tasks/ could be useful. This could get a bit more complicated. I would like to have a reporting of problems with clear information and error types. Then I could handle such problems in the UI. For example, report there is a missing amount, then I could click and open a window with token history and tx that failed. For missing price I could open different window with price manipulations. etc
 TODO: Find a way to remove spam transactions by looking at them from a token perspective. The first idea is to create a page with all events for a token then those could be removed.
 TODO: Identify places where I went out and came back from other blockchains. Polygon, Fantom/Sonic, Uni. The first idea is to introduce "fake" wallet for such cases. Then I can model blockchain operations correctly, now they will become acquisitions / disposals.
+TODO: Stakewise v3 vault rewards are counted twice. The Stakewise CSV books each daily v3 reward as ETH income on the wallet, while the rewards stay in the vault position, and the final vault exit brings principal plus rewards back to the wallet as a plain ETH inflow. The v2 -> v3 `migrate` (sETH2 and rETH2 burned), vault deposits and exits, and osETH mints and burns are uncorrected Moralis transfers, so the principal goes out and comes back as unrelated disposals and acquisitions. Idea: an artificial "Stakewise vault" account; corrections turn migrate, deposits and exits into moves between the wallet and that account, and the CSV rewards land on that account. The reward asset stays ETH. Related to the "fake wallet" ideas above. Transaction list and amounts: private/stakewise_vault_transactions.txt.
+TODO: Investigate the 2021 Lido stETH balance discrepancy and the timing of the 2024 correction. See private/lido_rewards.txt.
 TODO: Think about a cache for old transactions in case Moralis would die and I wouldn't have data. Or Coinbase would start limiting history
 TODO: In a few places there are functions like _decimal_from_atomic_value unify them into one place. There is decimal_from_atomic_value in data/src/utils/misc.py
 TODO: Idea to review. Add the ability to quickly navigate to the first failing transaction.
 TODO: Add value of current wallet balances
-TODO: Implement more sophisticated logic for tokens to handle this logic when a token with the same name on different chains might have different value and those are not spam tokens. I think its fGHO case (fluid repos)
-TODO: Token registry topic. CMC has problem resolving tokens by token name, we also have coinbase and kraken at some point binance.
 TODO: Another review of fee legs. Now without is_fee (or equivalent semantics), residual same-asset differences in transfer-like events (onchain with gas) require partial leg decomposition, and the current engine can only classify whole legs, causing misclassification of internal transfers as taxable disposals/acquisitions.
 TODO: Hide checkboxes for raw events that already have a correction.
 TODO: In tests there are two or three places where test instances LedgerEvents are generated. Those should be combined into one helper.
@@ -47,7 +47,7 @@ TODO: Review Kraken importer after event type removal and wallets structure chan
 TODO: When turning corrections lane on and off virtualized list gets a bit broken. Something about height computation.
 TODO: Review the setup of databases in tests. Especially now we have one setup for api tests and one for other. Looks bad.
 TODO: Generally tests suck, think about how to improve it.
-TODO: I think some accounts I flagged as mine are actually not mine, but Coinbase
+TODO: I think some accounts I flagged as mine are actually not mine, but Coinbase <- but Coinbase what?
 TODO: code that creates legs for native and erc20 is similar to one for native transfers we could improve
 TODO: Is there a possibility to have a whitelist of commands for codex?
 TODO: Add to my ~/.codex/AGENTS.md instruction to after making changes try to read general context and see if there could be some code refactoring done to reduce tech debt like code duplication or similar.
@@ -82,7 +82,7 @@ TODO: Features from WEALTH_MODEL.md
  - unrealized P/L (by asset?)
 TODO: Search function in the UI, tx hash
 TODO: Tracking of BTC through some tracker. This probably could be skipped as I'm doing enough transactions, and it's too much work.
-TODO: Wallet tracking loses Ethereum intra-block ordering. Moralis cache has the correct order for same-block transactions using block_number and transaction_index, but once transactions are converted into LedgerEvents that metadata is dropped. Later rebuild stages sort only by timestamp and then lexicographically by hash/origin, so same-block events can be replayed in the wrong order. In this case the ETH-T -> ETH swap is processed before the prior tx that credits 7 ETH-T, which creates a false insufficient-balance failure in wallet tracking. https://etherscan.io/tx/0x9795e90368cf6e4edacf33e06d455cb94cc4983f10ea0b09e050a899adf82488 and https://etherscan.io/tx/0x41b99a85b5b52e1ef62ab9de87a2a74fb5f779175a0e0eb0165b8dc6904b6156
+TODO: Wallet tracking loses Ethereum intra-block ordering. Details in private.txt
 TODO: In private.txt have ARB tx that does a lot of operations on vfat / pancake and liquidity
 TODO: Coinbase rounding problem. Probably nothing to fix. Question it should be fixed with replacing tx or with extra correction tx. The second one more visible?
 TODO: Coinbase handling should be improved. For now, it's plumbed with extra corrections and fixing can wait.
@@ -128,7 +128,7 @@ Some loose ideas
   - For stakewise it could be a "virtual" token but with the same mechanics
 - vfat scythe is "my" contract where I transfer tokens that buys those "entities" from point aboge
 
-- Polish bonds income!!!!
+- Polish bonds income!
 
 Other projects
 ------------------
@@ -148,7 +148,7 @@ https://thegraph.com/
 https://docs.etherscan.io/introduction
 https://docs.cloud.debank.com/en/
 
-german taxes writep
+german taxes writeup
 
 https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Einkommensteuer/2025-03-06-einzelfragen-kryptowerte.html
 https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Einkommensteuer/2025-03-06-einzelfragen-kryptowerte-englisch.pdf?__blob=publicationFile&v=3

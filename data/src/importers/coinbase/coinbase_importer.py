@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Protocol
 
 from accounts import COINBASE_ACCOUNT_ID
+from db.asset_catalog.repository import AssetCatalogRepository
 from domain.ledger import AccountChainId, AssetId, EventOrigin, LedgerEvent, LedgerLeg, Location
 from services.coinbase import CoinbaseAccountHistory, CoinbaseMoney, CoinbaseTransaction
 from services.moralis import SyncMode
@@ -50,11 +51,6 @@ _KNOWN_TYPES = (
 
 class CoinbaseHistoryProvider(Protocol):
     def get_history(self, sync_mode: SyncMode = SyncMode.BUDGET) -> CoinbaseAccountHistory: ...
-
-
-def _normalize_asset_id(asset_id: str) -> AssetId:
-    code = asset_id.upper()
-    return AssetId(_ASSET_ALIASES.get(code, code))
 
 
 def _collapse_legs(legs: Iterable[LedgerLeg]) -> list[LedgerLeg]:
@@ -130,13 +126,33 @@ class CoinbaseImporter:
         self,
         *,
         service: CoinbaseHistoryProvider,
+        catalog: AssetCatalogRepository,
         sync_mode: SyncMode = SyncMode.BUDGET,
     ) -> None:
         self.service = service
+        self._catalog = catalog
         self.sync_mode = sync_mode
+        self._asset_ids: dict[str, AssetId] = {}
 
     def load_events(self) -> list[LedgerEvent]:
         history = self.service.get_history(self.sync_mode)
+        self._asset_ids = {}
+        for code in {
+            money.currency
+            for transaction in history.transactions
+            for money in (
+                transaction.amount,
+                transaction.native_amount,
+                transaction.buy.total if transaction.buy else None,
+                transaction.sell.total if transaction.sell else None,
+                transaction.network.transaction_fee if transaction.network else None,
+            )
+            if money is not None
+        }:
+            common_code = _ASSET_ALIASES.get(code.upper(), code.upper())
+            self._asset_ids[code] = self._catalog.resolve(
+                location=Location.COINBASE, external_id=common_code, symbol=common_code, is_spam=False
+            )
         transactions_by_type: dict[str, list[CoinbaseTransaction]] = defaultdict(list)
         deferred_rows = 0
 
@@ -260,7 +276,7 @@ class CoinbaseImporter:
             negatives=negative_rows,
             max_delta=_INTERNAL_PAIR_MAX_DELTA,
             matches=lambda positive, negative: (
-                _normalize_asset_id(positive.amount.currency) == _normalize_asset_id(negative.amount.currency)
+                self._asset_ids[positive.amount.currency] == self._asset_ids[negative.amount.currency]
                 and positive.amount.amount == abs(negative.amount.amount)
             ),
         )
@@ -290,7 +306,7 @@ class CoinbaseImporter:
     def _amount_leg(self, money: CoinbaseMoney, *, quantity: Decimal | None = None, is_fee: bool = False) -> LedgerLeg:
         amount = money.amount if quantity is None else quantity
         return LedgerLeg(
-            asset_id=_normalize_asset_id(money.currency),
+            asset_id=self._asset_ids[money.currency],
             quantity=amount,
             account_chain_id=COINBASE_ACCOUNT_ID,
             is_fee=is_fee,

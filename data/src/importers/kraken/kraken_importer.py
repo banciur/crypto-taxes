@@ -9,14 +9,15 @@ from pathlib import Path
 from pydantic import field_validator
 
 from accounts import KRAKEN_ACCOUNT_ID
-from domain.ledger import AccountChainId, AssetId, EventOrigin, LedgerEvent, LedgerLeg, Location
+from db.asset_catalog.repository import AssetCatalogRepository
+from domain.ledger import AssetId, EventOrigin, LedgerEvent, LedgerLeg, Location
 from pydantic_base import StrictBaseModel
 from utils.misc import ensure_utc_datetime
 
 logger = logging.getLogger(__name__)
 KRAKEN_INGESTION_SOURCE = "kraken_ledger_csv"
 
-ASSET_ALIASES = {
+_ASSET_ALIASES = {
     "DOT28.S": "DOT",
     "DOT.S": "DOT",
     "KAVA21.S": "KAVA",
@@ -75,42 +76,24 @@ class KrakenLedgerEntry(StrictBaseModel):
         return value
 
 
-def _normalize_asset(asset: str) -> AssetId:
-    code = asset.upper()
-    return AssetId(ASSET_ALIASES.get(code, code))
-
-
 def _net_quantity(entry: KrakenLedgerEntry) -> Decimal:
     if entry.fee == 0:
         return entry.amount
     return entry.amount - entry.fee
 
 
-def _ledger_leg(
-    entry: KrakenLedgerEntry,
-    quantity: Decimal,
-    *,
-    is_fee: bool = False,
-    account_chain_id: AccountChainId = KRAKEN_ACCOUNT_ID,
-) -> LedgerLeg:
-    asset_id = _normalize_asset(entry.asset)
-    return LedgerLeg(
-        asset_id=asset_id,
-        quantity=quantity,
-        account_chain_id=account_chain_id,
-        is_fee=is_fee,
-    )
-
-
 class KrakenImporter:
-    def __init__(self, source_path: str) -> None:
+    def __init__(self, source_path: str, catalog: AssetCatalogRepository) -> None:
         self._source_path = Path(source_path)
+        self._catalog = catalog
+        self._asset_ids: dict[str, AssetId] = {}
 
     def _build_origin(self, refid: str) -> EventOrigin:
         return EventOrigin(location=Location.KRAKEN, external_id=refid)
 
     def load_events(self) -> list[LedgerEvent]:
         entries = self._read_entries()
+        self._resolve_assets(entries)
         preprocessed_entries = self._preprocess_entries(entries)
         events: list[LedgerEvent] = []
         for group in self._group_by_refid(preprocessed_entries).values():
@@ -119,6 +102,22 @@ class KrakenImporter:
                 events.append(event)
         events.sort(key=lambda evt: evt.timestamp)
         return events
+
+    def _resolve_assets(self, entries: Iterable[KrakenLedgerEntry]) -> None:
+        self._asset_ids = {}
+        for code in {entry.asset for entry in entries}:
+            common_code = _ASSET_ALIASES.get(code.upper(), code.upper())
+            self._asset_ids[code] = self._catalog.resolve(
+                location=Location.KRAKEN, external_id=common_code, symbol=common_code, is_spam=False
+            )
+
+    def _ledger_leg(self, entry: KrakenLedgerEntry, quantity: Decimal) -> LedgerLeg:
+        return LedgerLeg(
+            asset_id=self._asset_ids[entry.asset],
+            quantity=quantity,
+            account_chain_id=KRAKEN_ACCOUNT_ID,
+            is_fee=False,
+        )
 
     def _read_entries(self) -> list[KrakenLedgerEntry]:
         entries: list[KrakenLedgerEntry] = []
@@ -129,7 +128,7 @@ class KrakenImporter:
         return entries
 
     def _preprocess_entries(self, entries: list[KrakenLedgerEntry]) -> list[KrakenLedgerEntry]:
-        pending: dict[str, dict[tuple[str, str, Decimal], list[KrakenLedgerEntry]]] = {
+        pending: dict[str, dict[tuple[str, AssetId, Decimal], list[KrakenLedgerEntry]]] = {
             "source": defaultdict(list),
             "destination": defaultdict(list),
         }
@@ -145,8 +144,8 @@ class KrakenImporter:
 
             staking_rows += 1
             flow, role = flow_and_role
-            asset_code = _normalize_asset(entry.asset)
-            key = (flow, asset_code, abs(entry.amount))
+            asset_id = self._asset_ids[entry.asset]
+            key = (flow, asset_id, abs(entry.amount))
             opposite_role = "destination" if role == "source" else "source"
             candidates = pending[opposite_role].get(key, [])
 
@@ -178,7 +177,7 @@ class KrakenImporter:
                 "Dropping Kraken internal staking transfer pair refids %s/%s asset=%s amount=%s (Δ %.2f hours)",
                 older.refid,
                 newer.refid,
-                asset_code,
+                entry.asset,
                 abs(entry.amount),
                 delta / 3600,
             )
@@ -286,7 +285,7 @@ class KrakenImporter:
 
     def _maybe_skip_allocation(self, entries: list[KrakenLedgerEntry]) -> LedgerEvent | None:
         amounts = [entry.amount for entry in entries]
-        assets = {_normalize_asset(entry.asset) for entry in entries}
+        assets = {self._asset_ids[entry.asset] for entry in entries}
         if len(assets) != 1:
             raise ValueError(f"Earn allocation assets differ (refid={entries[0].refid})")
         total = sum(amounts)
@@ -295,7 +294,7 @@ class KrakenImporter:
         logger.info(
             "Skipping Kraken earn allocation refid=%s asset=%s amount=%s (internal wallet move)",
             entries[0].refid,
-            assets.pop(),
+            entries[0].asset,
             amounts[0],
         )
         return None
@@ -312,7 +311,7 @@ class KrakenImporter:
             timestamp=entry.time,
             event_origin=self._build_origin(entry.refid),
             ingestion=KRAKEN_INGESTION_SOURCE,
-            legs=[_ledger_leg(entry, incoming_quantity)],
+            legs=[self._ledger_leg(entry, incoming_quantity)],
         )
 
     def _withdrawal_event(self, entry: KrakenLedgerEntry) -> LedgerEvent:
@@ -327,7 +326,7 @@ class KrakenImporter:
             timestamp=entry.time,
             event_origin=self._build_origin(entry.refid),
             ingestion=KRAKEN_INGESTION_SOURCE,
-            legs=[_ledger_leg(entry, sent_quantity)],
+            legs=[self._ledger_leg(entry, sent_quantity)],
         )
 
     def _trade_event(self, entries: list[KrakenLedgerEntry]) -> LedgerEvent:
@@ -338,8 +337,8 @@ class KrakenImporter:
             raise ValueError(f"Trade entry must have one positive and one negative leg (refid={entries[0].refid})")
 
         legs = [
-            _ledger_leg(negatives[0], _net_quantity(negatives[0])),
-            _ledger_leg(positives[0], _net_quantity(positives[0])),
+            self._ledger_leg(negatives[0], _net_quantity(negatives[0])),
+            self._ledger_leg(positives[0], _net_quantity(positives[0])),
         ]
 
         return LedgerEvent(
@@ -355,7 +354,7 @@ class KrakenImporter:
         if quantity <= 0 and entry.refid not in ["STHFSYV-COKEV-2N3FK7", "STFTGR6-35YZ3-ZWJDFO"]:
             raise ValueError(f"Staking entry must have positive amount (refid={entry.refid})")
 
-        legs = [_ledger_leg(entry, quantity)]
+        legs = [self._ledger_leg(entry, quantity)]
 
         return LedgerEvent(
             timestamp=entry.time,
@@ -369,7 +368,7 @@ class KrakenImporter:
         if quantity <= 0:
             raise ValueError(f"Earn reward entry must have positive amount (refid={entry.refid})")
 
-        legs = [_ledger_leg(entry, quantity)]
+        legs = [self._ledger_leg(entry, quantity)]
 
         return LedgerEvent(
             timestamp=entry.time,
@@ -390,5 +389,5 @@ class KrakenImporter:
             timestamp=entry.time,
             event_origin=self._build_origin(entry.refid),
             ingestion=KRAKEN_INGESTION_SOURCE,
-            legs=[_ledger_leg(entry, quantity)],
+            legs=[self._ledger_leg(entry, quantity)],
         )
